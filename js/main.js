@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517999';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517999';
-import { createScene } from './scene.js?v=1798517999';
-import { drawPlaneShape } from './draw2d.js?v=1798517999';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517999';
-import { load, save } from './save.js?v=1798517999';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798517999';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798517999';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517999';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518268';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518268';
+import { createScene } from './scene.js?v=1798518268';
+import { drawPlaneShape } from './draw2d.js?v=1798518268';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518268';
+import { load, save } from './save.js?v=1798518268';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798518268';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518268';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518268';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -33,6 +33,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
   if (e.code === 'Enter') primary();
   if (e.code === 'KeyH' && (G.mode === 'title' || G.mode === 'results')) openHangar();
+  if (G.journey) { if (e.code === 'KeyC') tripCam(); if (e.code === 'BracketRight' || e.code === 'Equal') tripSpeed(1); if (e.code === 'BracketLeft' || e.code === 'Minus') tripSpeed(-1); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
 cv.addEventListener('pointermove', e => { mouse.x = e.clientX / W; mouse.y = e.clientY / H; mouse.used = now(); });
@@ -91,7 +92,7 @@ function setupPairing() {
 function tellPhones() {
   if (!room) return;
   const seats = G.seats.length ? G.seats : activeSeats();
-  room.send({ k: 'tv', mode: G.mode, paused: G.paused, seats, info: seats.map(id => { const p = G.planes.find(q => q.ctl === id); return p ? { st: p.state, puffs: p.puffs, dist: Math.round(p.dist), prop: p.st.prop > 0 || G.free } : null; }), free: !!G.free, hasProp: (S.up.prop | 0) > 0 });
+  room.send({ k: 'tv', mode: G.mode, paused: G.paused, seats, info: seats.map(id => { const p = G.planes.find(q => q.ctl === id); return p ? { st: p.state, puffs: p.puffs, dist: Math.round(p.dist), prop: p.st.prop > 0 || G.free } : null; }), free: !!G.free, hasProp: (S.up.prop | 0) > 0, trip: G.journey ? { to: G.journey.dest.name.split(',')[0], km: Math.round((G.journey.left || G.journey.total) / 1000), mul: G.journey.mul || 1, cam: CAMS[G.journey.cam || 0] } : null });
   pairState();
 }
 function onPad(m) {
@@ -99,7 +100,10 @@ function onPad(m) {
   if (m.k === 'ping' && Number.isFinite(m.t)) { room.send({ k: 'pong', id: m.id, t: m.t }); return; }
   if (m.k !== 'pad') return;
   let p = phones.get(m.id); const fresh = !p;
-  if (!p) { p = { bs: m.bs | 0, go: m.go | 0, ps: m.ps | 0, hg: m.hg | 0 }; phones.set(m.id, p); }
+  if (!p) { p = { bs: m.bs | 0, go: m.go | 0, ps: m.ps | 0, hg: m.hg | 0, cm: m.cm | 0, sf: m.sf | 0, ss: m.ss | 0 }; phones.set(m.id, p); }
+  if ((m.cm | 0) > p.cm && G.journey) tripCam(); p.cm = m.cm | 0;
+  if ((m.sf | 0) > p.sf && G.journey) tripSpeed(1); p.sf = m.sf | 0;
+  if ((m.ss | 0) > p.ss && G.journey) tripSpeed(-1); p.ss = m.ss | 0;
   p.pitch = clamp(+m.p || 0, -1, 1); p.steer = clamp(+m.s || 0, -1, 1); p.throw = !!m.th; p.prop = !!m.pr; p.last = now(); p.boost = m.bs | 0;
   if ((m.go | 0) > p.go) primary(); p.go = m.go | 0;
   if ((m.ps | 0) > p.ps) togglePause(); p.ps = m.ps | 0;
@@ -266,7 +270,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798517999', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798518268', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -325,15 +329,20 @@ async function startTrip(resume = false) {
   const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, route, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 60), arrived: false, circle: big ? 2200 : 450, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
   // keep the screen awake for a long trip, where the browser allows it
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { J.lock = l; }).catch(() => {}); } catch (e) {}
+  J.baseSpeed = J.speed; J.mul = 1; J.cam = 0; V.tripCam(0);
   G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
   if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
   V.journeyStart();
   const a0 = route ? routeAim(route, J.anchor, 400) : null, [ax, az] = a0 ? toLocal(J.anchor, a0.lat, a0.lon) : aimPoint(J.anchor, J.anchor, dest);
-  for (const p of G.planes) { p.state = 'fly'; p.big = big; p.journey = true; p.hasProp = !big; p.v = 14; p.psi = Math.atan2(az, ax); p.th = 0.15; if (from) p.y = J.alt; }
+  for (const p of G.planes) { p.state = 'fly'; p.big = big; p.journey = true; p.hasProp = false; p.v = 14; p.psi = Math.atan2(az, ax); p.th = 0.15; if (from) p.y = J.alt; }
   G.mode = 'fly'; $('hint').innerHTML = `<b>Road trip to ${esc(dest.name)}.</b> Sit back. Steer or climb any time; let go and it heads back on course. Pause and pick Menu to stop; Continue trip picks up where you left off.`; $('hint').hidden = false; setTimeout(() => { if (G.journey === J) $('hint').hidden = true; }, 12000);
   st.textContent = route ? `${Math.round(total / 1000).toLocaleString()} km of road to ${dest.name}.` : `${Math.round(total / 1000).toLocaleString()} km to ${dest.name}, as the crow flies (the highway route didn't load).`;
   $('osm').innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · route FOSSGIS OSRM · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>'; $('osm').hidden = false;
 }
+// camera views and speed while on a trip
+const CAMS = ['Drifting', 'Behind', 'Side', 'Overhead', 'Nose'];
+function tripCam() { const J = G.journey; J.cam = ((J.cam || 0) + 1) % CAMS.length; V.tripCam(J.cam); toast(CAMS[J.cam] + ' view'); sfx.click(); }
+function tripSpeed(d) { const J = G.journey, steps = [0.25, 0.5, 1, 2, 4, 8]; let i = steps.indexOf(J.mul || 1); i = Math.max(0, Math.min(steps.length - 1, i + d)); J.mul = steps[i]; J.speed = J.baseSpeed * J.mul; toast(J.mul === 1 ? 'Normal speed' : `Speed x${J.mul}`); sfx.click(); }
 function stopTrip() {
   const J = G.journey; if (!J) return; G.journey = null; vtPend.clear(); vtWant.clear(); $('osm').innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'; try { J.lock && J.lock.release(); } catch (e) {} V.journeyStop(); town = J.startTown; V.spotKey = '';
 }
@@ -370,7 +379,7 @@ function journeyTick(dt) {
   }
   if (!J.arrived) { const [ax, az] = aim ? toLocal(J.anchor, aim.lat, aim.lon) : aimPoint(J.anchor, here, J.dest); J.tx = ax; J.tz = az; }
   // the map under you: nearest tiles first, a few at a time, and the ones far behind let go
-  vtFeed(J, lead);
+  vtFeed(J, lead); J.over = V.nearestPlace(lead.x, lead.z, 5000);
   V.journeyDropFar(J.anchor, lead.x, lead.z, FAR_REACH + 8000, NEAR_REACH + 2500);
   // arriving: slow down, circle the town and raise its real buildings
   if (!J.arrived && left < (J.big ? 4000 : 900)) arrive(J);
@@ -440,7 +449,7 @@ function hud() {
       const J = G.journey, km = J.left != null ? J.left / 1000 : J.total / 1000, secs = J.arrived ? 0 : km * 1000 / Math.max(10, p.v);
       const eta = J.arrived ? 'you made it' : secs > 3600 ? `about ${Math.floor(secs / 3600)} h ${Math.floor(secs % 3600 / 60)} min left` : `about ${Math.max(1, Math.round(secs / 60))} min left`;
       const prog = Math.max(0, Math.min(1, 1 - km * 1000 / J.total));
-      return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}"><div class="chip"><b>${esc(J.dest.name.split(',')[0])}</b><span>${Math.round(km).toLocaleString()} km, ${eta}</span><span>height ${Math.round(p.y)} m</span><span class="prop"><i style="width:${Math.round(prog * 100)}%;background:#5fb4f2"></i></span></div>${msg}</div>`;
+      return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}"><div class="chip"><b>${esc(J.dest.name.split(',')[0])}</b><span>${Math.round(km).toLocaleString()} km, ${eta}</span><span>height ${Math.round(p.y)} m</span>${J.over ? `<span>over ${esc(J.over)}</span>` : ''}${J.mul && J.mul !== 1 ? `<span class="streak">x${J.mul}</span>` : ''}<span class="prop"><i style="width:${Math.round(prog * 100)}%;background:#5fb4f2"></i></span></div>${msg}</div>`;
     }
     return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}">
       <div class="chip"><b>${multi ? `P${p.seat + 1} ` : ''}${Math.round(p.dist)} m</b><span>height ${Math.round(p.y)} m</span><span class="puffs">${dots}</span>${prop}${p.propOn ? '<span class="streak">prop</span>' : ''}${lift}${p.streak > 1 && p.leftT < 5 ? `<span class="streak">chain x${p.streak}</span>` : ''}${p.drafting ? '<span class="streak">slipstream</span>' : ''}${p.state === 'fly' ? arrowTo(p) : ''}</div>

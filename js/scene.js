@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798517999';
-import { PLAYER_COLORS } from './data.js?v=1798517999';
-import { inPoly, hitBuilding } from './town.js?v=1798517999';
+import * as THREE from '../vendor/three.module.min.js?v=1798518268';
+import { PLAYER_COLORS } from './data.js?v=1798518268';
+import { inPoly, hitBuilding } from './town.js?v=1798518268';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -567,10 +567,17 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         // a calm travelling camera: no lag behind a fast plane, a slowly smoothed heading, and a gentle swing around to the sides
         if (c.jpsi == null || !c.init) c.jpsi = p.psi;
         c.jpsi += Math.atan2(Math.sin(p.psi - c.jpsi), Math.cos(p.psi - c.jpsi)) * Math.min(1, dt * 0.6);
-        const swing = Math.sin(t * 0.035 + i) * 0.75, a = c.jpsi + swing, bk = p.big ? 26 : 9, upj = p.big ? 7 : 2.6;
-        cam.position.set(p.x - Math.cos(a) * bk, p.y + upj, p.z - Math.sin(a) * bk);
-        c.look.set(p.x + Math.cos(c.jpsi) * 12, p.y - (p.big ? 1 : 0.4), p.z + Math.sin(c.jpsi) * 12);
-        cam.lookAt(c.look); c.init = true; return;
+        const sc = p.big ? 2.8 : 1, fx = Math.cos(c.jpsi), fz = Math.sin(c.jpsi);
+        if (jCam === 4) { // from the nose, looking ahead
+          cam.position.set(p.x + Math.cos(p.psi) * 1.6 * sc, p.y + 0.35 * sc, p.z + Math.sin(p.psi) * 1.6 * sc); c.look.set(p.x + Math.cos(p.psi) * 60, p.y - 6 + Math.sin(p.th) * 60, p.z + Math.sin(p.psi) * 60);
+        } else if (jCam === 3) { // high above, looking down along the way
+          cam.position.set(p.x - fx * 30 * sc, p.y + 55 * sc, p.z - fz * 30 * sc); c.look.set(p.x + fx * 25, p.y - 10, p.z + fz * 25);
+        } else {
+          const swing = jCam === 0 ? Math.sin(t * 0.035 + i) * 0.75 : jCam === 2 ? Math.PI / 2 : 0, a = c.jpsi + swing, bk = (jCam === 2 ? 11 : 9) * (p.big ? 2.9 : 1), upj = p.big ? 7 : 2.6;
+          cam.position.set(p.x - Math.cos(a) * bk, p.y + upj, p.z - Math.sin(a) * bk);
+          c.look.set(p.x + fx * 12, p.y - (p.big ? 1 : 0.4), p.z + fz * 12);
+        }
+        cam.lookAt(c.look); if (jCam === 4) cam.rotateZ(-p.bank * 0.8); c.init = true; return;
       }
       const back = p.state === 'hold' ? 5.5 : 6.4, upOff = p.state === 'hold' ? 1.9 : 2.5 + Math.max(0, -p.th) * 2.5;
       v3.set(p.x - fx2 * back, Math.max(1.2, p.y + upOff), p.z - fz2 * back);
@@ -628,10 +635,11 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const b = o.b, kx = Math.cos(an.lat * Math.PI / 180) * 111320, kz = 110574;
     o.g.position.set((b.w - an.lon) * kx, o.near ? 0 : -1.5, -(b.n - an.lat) * kz);
   }
+  const winMat = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), treeTrunk = new THREE.MeshLambertMaterial({ color: '#6f5236' }), treeCrown = new THREE.MeshLambertMaterial({ color: '#ffffff' }), TREE_COLS = ['#5d9a52', '#4c8a45', '#6aa657', '#3f7a3c'];
   const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  for (const m of [groundMat, roadMat, bldMat]) m.userData.shared = true;
+  for (const m of [groundMat, roadMat, bldMat, winMat, treeTrunk, treeCrown]) m.userData.shared = true;
   const up = n => { const a = new Float32Array(n * 3); for (let i = 1; i < a.length; i += 3) a[i] = 1; return a; };
   function journeyStart() {
     jOn = true; ground.visible = false; rings.visible = false; bestRing.visible = false; bestFlag.visible = false;
@@ -653,7 +661,13 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const g = new THREE.Group();
     const mk = (pos, col, nor, mat, ro) => { if (!pos.length) return; const geom = new THREE.BufferGeometry(); geom.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geom.setAttribute('color', new THREE.BufferAttribute(col, 3)); geom.setAttribute('normal', new THREE.BufferAttribute(nor || up(pos.length / 3), 3)); geom.userData.own = true; const m = new THREE.Mesh(geom, mat); m.renderOrder = ro; g.add(m); };
     mk(d.g, d.gc, null, groundMat, 0); mk(d.r, d.rc, null, roadMat, 1); mk(d.b, d.bn ? d.bc : null, d.bn, bldMat, 2);
-    for (const L of d.labels || []) { const sp = labelSprite(L.name, 'place'); const k = labels.indexOf(sp); if (k >= 0) labels.splice(k, 1); sp.position.set(L.x, L.cls === 'city' ? 260 : 170, L.z); sp.scale.multiplyScalar(L.cls === 'city' ? 1.3 : 1); g.add(sp); }
+    if (d.w && d.w.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.BufferAttribute(d.w, 3)); wg.userData.own = true; const wm = new THREE.Mesh(wg, winMat); wm.renderOrder = 3; g.add(wm); }
+    if (d.t && d.t.length) {
+      const n = d.t.length / 3, trunk = new THREE.InstancedMesh(geo.cyl, treeTrunk, n), crown = new THREE.InstancedMesh(geo.ball, treeCrown, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), tc = new THREE.Color();
+      for (let i = 0; i < n; i++) { const x = d.t[i * 3], z = d.t[i * 3 + 1], s = d.t[i * 3 + 2] * 1.4; m4.compose(pv.set(x, 1.6 * s, z), q, sv.set(0.4 * s, 3.2 * s, 0.4 * s)); trunk.setMatrixAt(i, m4); m4.compose(pv.set(x, 4.6 * s, z), q, sv.set(2.4 * s, 2.7 * s, 2.4 * s)); crown.setMatrixAt(i, m4); crown.setColorAt(i, tc.set(TREE_COLS[i % 4])); }
+      g.add(trunk, crown);
+    }
+    for (const L of d.labels || []) { const sp = labelSprite(L.name, 'place'); const k = labels.indexOf(sp); if (k >= 0) labels.splice(k, 1); sp.position.set(L.x, L.cls === 'city' ? 260 : 170, L.z); sp.userData.place = L.name; sp.scale.multiplyScalar(L.cls === 'city' ? 1.3 : 1); g.add(sp); }
     const o = { g, b: t.b, near }; placeTile(o, an); jTiles.set(t.key, o); scene.add(g);
   }
   function dropTile(k) { const o = jTiles.get(k); if (!o) return; scene.remove(o.g); o.g.traverse(m => { if (m.geometry && m.geometry.userData.own) m.geometry.dispose(); if (m.isSprite) { m.material.map && m.material.map.dispose(); m.material.dispose(); } }); jTiles.delete(k); }
@@ -687,7 +701,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     skyGeo.attributes.color.needsUpdate = true;
     scene.fog.color.copy(mix('fog')); baseHemi = (0.35 + 1.25 * f) * (1 - 0.3 * wxCloud); baseSun = (0.15 + 1.45 * f) * (1 - 0.75 * wxCloud); hemi.intensity = baseHemi; sun.intensity = baseSun;
     if (jOn) { scene.fog.near = 3000 - 2000 * wxCloud; scene.fog.far = 17000 - 10000 * wxCloud; }
-    sunSprite.material.opacity = f * (1 - wxCloud); stars.visible = jOn && f < 0.6; stars.material.opacity = Math.max(0, 0.9 - f * 1.5);
+    sunSprite.material.opacity = f * (1 - wxCloud); winMat.opacity = Math.max(0, Math.min(0.95, (0.7 - f) * 1.6)); winMat.visible = winMat.opacity > 0.02; stars.visible = jOn && f < 0.6; stars.material.opacity = Math.max(0, 0.9 - f * 1.5);
     for (const cl of clouds) { cl.material.color.setRGB(0.25 + 0.75 * f, 0.27 + 0.73 * f, 0.35 + 0.65 * f).lerp(new THREE.Color('#ffc6a8'), dusk * 0.5 * (1 - wxCloud)).multiplyScalar(1 - 0.45 * wxCloud); cl.material.opacity = 0.9 + 0.1 * wxCloud; }
   }
   // weather: grey skies, rain streaks around the camera, lightning
@@ -733,7 +747,15 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       if (b.t > 40 || Math.hypot(b.g.position.x - lead.x, b.g.position.z - lead.z) > 3000) { scene.remove(b.g); birds.splice(i, 1); }
     }
   }
-  return { setWeather, lightning, journeyStart, journeyStop, journeyVTile, journeyDropFar, journeyAnchor, journeyHas: k => jTiles.has(k), journeyFrame, setDaylight, dropTown, addTown,
+  let jCam = 0;
+  function tripCam(m) { jCam = m | 0; }
+  // the name of the nearest town label on the map within reach, for 'over Hoffman Estates'
+  function nearestPlace(x, z, reach) {
+    let best = reach, name = null;
+    for (const [, o] of jTiles) { if (o.near) continue; for (const c of o.g.children) if (c.isSprite && c.userData.place) { const d = Math.hypot(o.g.position.x + c.position.x - x, o.g.position.z + c.position.z - z); if (d < best) { best = d; name = c.userData.place; } } }
+    return name;
+  }
+  return { tripCam, nearestPlace, setWeather, lightning, journeyStart, journeyStop, journeyVTile, journeyDropFar, journeyAnchor, journeyHas: k => jTiles.has(k), journeyFrame, setDaylight, dropTown, addTown,
     renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, popFx, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
