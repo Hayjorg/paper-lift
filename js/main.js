@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518414';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518414';
-import { createScene } from './scene.js?v=1798518414';
-import { drawPlaneShape } from './draw2d.js?v=1798518414';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518414';
-import { load, save } from './save.js?v=1798518414';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798518414';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518414';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518414';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518531';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518531';
+import { createScene } from './scene.js?v=1798518531';
+import { drawPlaneShape } from './draw2d.js?v=1798518531';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518531';
+import { load, save } from './save.js?v=1798518531';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798518531';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518531';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518531';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -270,7 +270,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798518414', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798518531', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -329,7 +329,7 @@ async function startTrip(resume = false) {
   const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, route, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 60), arrived: false, circle: big ? 2200 : 450, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
   // keep the screen awake for a long trip, where the browser allows it
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { J.lock = l; }).catch(() => {}); } catch (e) {}
-  J.baseSpeed = J.speed; J.mul = 1; J.cam = 0; V.tripCam(0);
+  J.baseSpeed = J.speed; J.mul = 1; J.cam = 0; J.towns = []; J.elapsed = 0; V.tripCam(0);
   G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
   if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
   V.journeyStart();
@@ -379,7 +379,9 @@ function journeyTick(dt) {
   }
   if (!J.arrived) { const [ax, az] = aim ? toLocal(J.anchor, aim.lat, aim.lon) : aimPoint(J.anchor, here, J.dest); J.tx = ax; J.tz = az; }
   // the map under you: nearest tiles first, a few at a time, and the ones far behind let go
-  vtFeed(J, lead); J.over = V.nearestPlace(lead.x, lead.z, 5000);
+  vtFeed(J, lead); J.over = V.nearestPlace(lead.x, lead.z, 5000); J.elapsed = (J.elapsed || 0) + 0.5;
+  // a quiet hello to each new town along the way
+  if (J.over && !J.towns.includes(J.over)) { J.towns.push(J.over); if (J.elapsed - (J.hiT || -99) > 25) { J.hiT = J.elapsed; say(0, J.over); } }
   V.journeyDropFar(J.anchor, lead.x, lead.z, FAR_REACH + 8000, NEAR_REACH + 2500);
   // arriving: slow down, circle the town and raise its real buildings
   if (!J.arrived && left < (J.big ? 4000 : 900)) arrive(J);
@@ -387,6 +389,10 @@ function journeyTick(dt) {
 }
 function arrive(J) {
   J.arrived = true; say(0, `Welcome to ${J.dest.name.split(',')[0]}!`, true); sfx.best(); S.trip = null; save(S);
+  const h = Math.floor(J.elapsed / 3600), m = Math.round(J.elapsed % 3600 / 60);
+  $('tcTitle').textContent = `You made it to ${J.dest.name.split(',')[0]}!`;
+  $('tcBody').textContent = `${Math.round(J.total / 1000).toLocaleString()} km in ${h ? h + ' h ' : ''}${m} min, over ${J.towns.length} town${J.towns.length === 1 ? '' : 's'}${J.towns.length ? ', from ' + J.towns[0] + ' to ' + J.towns[J.towns.length - 1] : ''}.`;
+  $('tripCard').hidden = false;
   const [cx, cz] = toLocal(J.anchor, J.dest.lat, J.dest.lon); J.tx = cx; J.tz = cz; J.alt = Math.max(J.alt, J.big ? 400 : 90);
 }
 // rain on the window: drops land on the glass, sit a moment, then run down
@@ -462,7 +468,7 @@ let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2600); }
 function hideAll() { for (const id of ['title', 'hangar', 'results', 'pause']) $(id).hidden = true; }
 function showTitle() {
-  stopTrip();
+  stopTrip(); $('tripCard').hidden = true;
   $('tripResume').hidden = !S.trip; if (S.trip) $('tripResume').textContent = 'Continue to ' + String(S.trip.dest.name).split(',')[0];
   G.mode = 'title'; hideAll(); $('title').hidden = false; $('hud').hidden = true; $('hint').hidden = true;
   townUI();
@@ -531,6 +537,8 @@ $('hangar').addEventListener('click', e => {
 $('bFly').onclick = () => { sfx.click(); startFlight(); };
 $('bFree').onclick = () => { sfx.click(); startFlight(true); };
 $('tripGo').onclick = () => { sfx.click(); startTrip(false); };
+$('tcStay').onclick = () => { $('tripCard').hidden = true; };
+$('tcMenu').onclick = () => { $('tripCard').hidden = true; showTitle(); };
 $('tripResume').onclick = () => { sfx.click(); startTrip(true); };
 $('tripTo').addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') startTrip(false); });
 $('bHangar').onclick = () => { sfx.click(); openHangar(); };

@@ -76,12 +76,14 @@ button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 select{font:inherit;font-size:15px;border:2px solid #d6e2ef;border-radius:12px;padding:5px 8px;background:#fff;color:var(--ink)}
 .side{display:grid;gap:12px}.help{margin-top:10px}.help summary{cursor:pointer;font-weight:700}
 @media (max-width:760px){.modes{grid-template-columns:1fr}}
+#tripCard{position:fixed;right:3vw;bottom:8vh;max-width:min(420px,90vw);background:var(--card);border-radius:22px;padding:16px 18px;display:grid;gap:8px;box-shadow:0 14px 40px rgba(20,40,80,.3)}#tripCard b{font-size:24px;color:var(--blue)}
 kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-weight:700}
 </style>
 </head>
 <body>
 <canvas id="game" aria-label="Paper Lift game view"></canvas>
 <canvas id="wet" aria-hidden="true"></canvas>
+<div id="tripCard" hidden><b id="tcTitle"></b><span id="tcBody"></span><div class="row"><button id="tcStay">Keep circling</button><button class="q" id="tcMenu">Menu</button></div></div>
 <div id="hud" hidden></div>
 <div id="hint" hidden></div>
 <div id="toast" hidden role="status"></div>
@@ -149,6 +151,6 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </section>
 
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js?v=1798518414"></script>
+<script type="module" src="js/main.js?v=1798518531"></script>
 </body>
 </html>
