@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Lift</title>
+<meta name="claude:search" content="Paper Lift: a paper airplane party game for a TV or laptop. Throw a paper plane, ride updrafts for more air, pop balloons for puffs, earn scraps for better planes, higher launch spots and upgrades. Phones are the controllers, up to 4 players in co-op.">
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2f6fb5">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1d2a3a;--paper:#fffdf6;--accent:#ff6b5e;--blue:#2f6fb5;--card:rgba(255,253,246,.94)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#7cc8f6;font:16px/1.35 'Baloo 2',system-ui,sans-serif;color:var(--ink)}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:3vh 3vw;overflow:auto}
+.box{background:var(--card);border-radius:28px;padding:clamp(16px,3vh,32px);box-shadow:0 18px 50px rgba(20,40,80,.25);max-width:min(1100px,96vw);width:100%}
+h1{font-size:clamp(44px,8vh,96px);line-height:.95;margin:0;color:var(--blue);letter-spacing:-.02em}
+h1 small{display:block;font-size:.3em;color:var(--ink);letter-spacing:0;font-weight:600;margin-top:.4em}
+h2{margin:0 0 .3em;font-size:clamp(28px,5vh,48px);color:var(--blue)}
+h3{margin:.2em 0;font-size:22px}
+p{margin:.3em 0}
+button{font:inherit;font-weight:800;font-size:clamp(18px,2.6vh,26px);border:0;border-radius:18px;padding:.45em 1em;background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.15)}
+button.q{background:#e9eef6;color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.titlegrid{display:grid;grid-template-columns:1.3fr 1fr;gap:clamp(14px,3vw,36px);align-items:start}
+@media (max-width:760px){.titlegrid{grid-template-columns:1fr}}
+.pair{background:#eef4fb;border-radius:20px;padding:14px;display:grid;gap:8px}
+.pair .code{font-size:42px;font-weight:800;letter-spacing:.18em;color:var(--blue);line-height:1}
+#pQR svg{width:150px;height:150px;background:#fff;border-radius:12px}
+.small{font-size:14px;opacity:.75;word-break:break-all}
+.scr{font-weight:800;color:#b07b00}
+#hud{position:fixed;inset:0;pointer-events:none}
+.view{position:absolute;box-sizing:border-box;padding:10px;outline:3px solid rgba(255,255,255,.6);outline-offset:-2px}
+.view .chip{position:absolute;left:10px;top:10px;right:10px;width:max-content;max-width:calc(100% - 20px);flex-wrap:wrap}
+.say{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-weight:800;font-size:clamp(20px,3.4vh,34px);color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.45);white-space:nowrap}.say.big{font-size:clamp(28px,5vh,52px);color:#ffe14d}
+.power{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);width:min(40%,320px);height:18px;border-radius:10px;background:rgba(0,0,0,.3);overflow:hidden;border:3px solid #fff}.power i{display:block;height:100%}
+.arrow{display:inline-block;color:var(--c);font-size:1.2em;line-height:1}
+#hud .team{position:absolute;left:50%;top:10px;transform:translateX(-50%)}
+.chip{background:rgba(255,253,246,.9);border-radius:16px;padding:6px 14px;border-left:8px solid var(--c,#ff6b5e);display:flex;gap:12px;align-items:baseline;font-size:clamp(16px,2.4vh,24px);box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.chip b{font-size:1.25em}.chip.team{border-left-color:#2f6fb5}
+.puffs{color:var(--c);letter-spacing:.1em}
+.streak{background:#ffe14d;border-radius:10px;padding:0 8px;font-weight:800}
+#hint{position:fixed;left:50%;bottom:3vh;transform:translateX(-50%);background:rgba(29,42,58,.82);color:#fff;border-radius:18px;padding:10px 18px;font-size:clamp(16px,2.4vh,22px);max-width:92vw;text-align:center}
+#toast{position:fixed;left:50%;top:14vh;transform:translateX(-50%);background:#fff;border-radius:16px;padding:8px 18px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.tabs{display:flex;gap:8px;margin:8px 0 14px;flex-wrap:wrap}
+.tabs button.on{background:var(--blue)}
+.tabs button:not(.on){background:#e9eef6;color:var(--ink)}
+#hList{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;max-height:58vh;overflow:auto;padding:4px}
+.card{background:#fff;border-radius:20px;padding:14px;display:grid;gap:6px;align-content:start;border:3px solid transparent}
+.card.sel{border-color:var(--accent)}
+.card p{font-size:15px}
+.card button{font-size:18px;margin-top:4px}
+.pic{width:100%;height:auto;background:linear-gradient(#bfe6ff,#effaff);border-radius:14px}
+.spotpic{height:90px;border-radius:14px;display:flex;align-items:flex-end;padding:8px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.th-yard{background:linear-gradient(#7cc8f6 55%,#79c25e 55%)}.th-barn{background:linear-gradient(#f6b26b 55%,#d4ad55 55%)}.th-town{background:linear-gradient(#8fb6f2 55%,#93a46c 55%)}.th-city{background:linear-gradient(#3d4c9a,#ffae86 70%,#575d73 70%)}.th-sea{background:linear-gradient(#5fbef5 55%,#2f86c8 55%)}
+.stat{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:8px;font-size:14px}
+.stat i{height:9px;background:#e9eef6;border-radius:6px;overflow:hidden}.stat u{display:block;height:100%;background:var(--blue)}
+.lvl{font-size:18px;letter-spacing:.05em}
+.rrow{display:grid;grid-template-columns:1.4fr .8fr .8fr 1.4fr 1fr .7fr;gap:10px;align-items:baseline;background:#fff;border-radius:16px;padding:10px 14px;border-left:8px solid var(--c);margin:8px 0;font-size:clamp(16px,2.4vh,22px)}
+@media (max-width:760px){.rrow{grid-template-columns:1fr 1fr 1fr}}
+.rrow .sc{font-weight:800;color:#b07b00;text-align:right}
+kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-weight:700}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Paper Lift game view"></canvas>
+<div id="hud" hidden></div>
+<div id="hint" hidden></div>
+<div id="toast" hidden role="status"></div>
+
+<section class="panel" id="title" hidden>
+  <div class="box titlegrid">
+    <div>
+      <h1>Paper Lift<small>Throw a paper plane. Hunt the rising air. Go farther every flight.</small></h1>
+      <p style="margin-top:14px"><b id="tSel"></b><br><span id="tBest"></span><br>Scraps: <span class="scr" id="tScraps"></span></p>
+      <div class="row" style="margin-top:14px"><button id="bFly">Fly!</button><button class="q" id="bHangar">Hangar</button></div>
+      <p class="small" style="margin-top:12px">Keys: hold <kbd>Space</kbd> to wind up and let go to throw, arrows or <kbd>WASD</kbd> to steer, climb and dive, <kbd>Space</kbd> in the air to puff, <kbd>Enter</kbd> to fly, <kbd>H</kbd> for the hangar, <kbd>P</kbd> to pause. The mouse steers like a remote: point where you want to go. Gamepads work too.</p>
+      <p class="small">Updrafts are the glowing columns. Fly into one and circle inside it to climb. Tight turns sink, so keep circles smooth.</p>
+      <p class="small">Co-op: up to 4 players fly together. Fly just behind a friend to slip through the air, and a balloon anyone pops gives everyone a puff.</p>
+      <div class="row" style="margin-top:8px"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button></div>
+    </div>
+    <div class="pair" id="pairBox">
+      <b>Fly with your phone</b>
+      <div class="row"><div id="pQR"></div><div><div class="small">Scan, or open the link and type</div><div class="code" id="pCode">····</div><div id="pState" class="small"></div></div></div>
+      <div class="small" id="pUrl"></div>
+      <div class="small">Each phone that joins gets its own plane and its own part of the screen. Point the phone at the screen like a remote: point left or right to turn, up to climb, down to dive.</div>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="hangar" hidden>
+  <div class="box">
+    <div class="row" style="justify-content:space-between"><h2>Hangar</h2><div>Scraps: <span class="scr" id="hScraps"></span></div></div>
+    <div class="tabs"><button data-tab="planes">Planes</button><button data-tab="spots">Launch spots</button><button data-tab="upgrades">Upgrades</button></div>
+    <div id="hList"></div>
+    <div class="row" style="margin-top:14px"><button id="hBack">Done</button></div>
+  </div>
+</section>
+
+<section class="panel" id="results" hidden>
+  <div class="box">
+    <h2 id="rTitle"></h2>
+    <div id="rRows"></div>
+    <p><b id="rTotal"></b><br><span id="rNext"></span></p>
+    <div class="row" style="margin-top:10px"><button id="rAgain">Fly again</button><button class="q" id="rHangar">Hangar</button><button class="q" id="rTitle2">Menu</button></div>
+  </div>
+</section>
+
+<section class="panel" id="pause" hidden>
+  <div class="box" style="max-width:480px;text-align:center">
+    <h2>Paused</h2>
+    <div class="row" style="justify-content:center"><button id="pResume">Keep flying</button><button class="q" id="pQuit">Menu</button></div>
+  </div>
+</section>
+
+<script src="vendor/qrcode.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

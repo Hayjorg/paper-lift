@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#2f6fb5">
+<title>Paper Lift controller</title>
+<meta name="claude:search" content="The phone controller for Paper Lift: point the phone at the screen like a TV remote to steer your paper plane left, right, up and down, hold the big button to wind up a throw and tap it to puff.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--c:#ff6b5e;--ink:#1d2a3a;--bg:#e8f4ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.35 'Baloo 2',system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+main{max-width:760px;margin:0 auto;padding:12px;display:grid;gap:10px;min-height:100dvh;align-content:start}
+h1{font-size:28px;margin:0;color:#2f6fb5;line-height:1}
+button{font:inherit;min-height:50px;border:0;border-radius:16px;background:#fff;color:var(--ink);font-weight:700;font-size:17px;box-shadow:0 3px 0 rgba(0,0,0,.08)}
+button:active{transform:translateY(2px);box-shadow:none}
+input[type=text]{font:inherit;font-size:28px;letter-spacing:.2em;text-transform:uppercase;width:7ch;text-align:center;border-radius:14px;border:2px solid #b9cfe6;padding:6px;min-height:52px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:#fff;border-radius:18px;padding:12px}
+#go{background:var(--c);color:#fff}
+#big{min-height:min(34dvh,240px);width:100%;border-radius:28px;background:var(--c);color:#fff;font-size:30px;font-weight:800;touch-action:none;display:grid;place-items:center;line-height:1.1}
+#big small{display:block;font-size:17px;font-weight:600;opacity:.9}
+#big.held{filter:brightness(.88);transform:scale(.98)}
+#view{position:relative;height:110px;border-radius:20px;background:linear-gradient(#bfe6ff,#effaff);overflow:hidden;touch-action:none}
+#view canvas{width:100%;height:100%}
+#view .tag{position:absolute;left:10px;top:6px;font-size:13px;opacity:.7}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px}
+input[type=range]{width:55%}
+select{font:inherit;font-size:15px;border-radius:12px;border:1px solid #b9cfe6;padding:6px;background:#fff;max-width:58%}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--c)}
+.small{font-size:13px;opacity:.75}
+[hidden]{display:none!important}
+#seat{font-weight:800;color:var(--c)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Paper Lift</h1>
+  <section class="card" id="joinCard">
+    <p>Type the 4 letters on the big screen.</p>
+    <div class="row"><input id="code" type="text" maxlength="4" autocomplete="off" aria-label="Code"><button id="join" style="background:#ff6b5e;color:#fff;padding:0 22px">Join</button></div>
+    <p class="small" id="joinMsg"></p>
+  </section>
+  <section id="playCard" hidden>
+    <div class="row" style="justify-content:space-between"><span id="seat">Joining…</span><span class="small" id="status"></span></div>
+    <div class="small" id="info" style="margin:4px 0 8px"></div>
+    <button id="big">Hold to throw<small>let go to throw, tap in the air to puff</small></button>
+    <div id="view" style="margin-top:10px" aria-label="Where you are pointing; drag here to steer with your thumb"><span class="tag" id="viewTag">Point where you want to fly</span><canvas id="pv" width="600" height="220"></canvas></div>
+    <div class="grid" style="margin-top:10px">
+      <button id="rec">Recenter</button>
+      <button id="go">Fly / next</button>
+      <button id="hg">Hangar</button>
+      <button id="ps">Pause</button>
+      <button id="stickBtn">Steer with thumb</button>
+      <button id="setBtn">Settings</button>
+    </div>
+    <div class="card" id="settings" hidden style="margin-top:10px;display:grid;gap:8px">
+      <label for="sens">Pointing speed <input id="sens" type="range" min="0.5" max="2.5" step="0.1"><span id="sensOut"></span></label>
+      <label for="fx">Flip left and right <input id="fx" type="checkbox"></label>
+      <label for="fy">Flip climb and dive <input id="fy" type="checkbox"></label>
+    </div>
+    <p class="small">Point the phone's top edge at the big screen like a remote (or hold it upright like a camera, back toward the screen) and tap Recenter. Then point left or right to turn, up to climb and down to dive. Recenter any time straight ahead feels off. Turning the screen never changes your steering.</p>
+  </section>
+</main>
+<script type="module">
+import { joinRoom, canPair } from './js/net.js';
+import { lockScreen } from './js/tilt.js';
+import { pointer } from './js/point.js';
+import { drawPlaneShape } from './js/draw2d.js';
+{
+  const $ = id => document.getElementById(id);
+  const store = { get(k, d) { try { const v = localStorage.getItem('paperlift.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('paperlift.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
+  const id = store.get('id', null) || Math.random().toString(36).slice(2, 12); store.set('id', id);
+  const tilt = pointer(); Object.assign(tilt, store.get('point', {}));
+  const saveTilt = () => store.set('point', { sens: tilt.sens, flipX: tilt.flipX, flipY: tilt.flipY });
+  $('sens').value = tilt.sens; $('sensOut').textContent = tilt.sens.toFixed(1) + 'x'; $('fx').checked = !!tilt.flipX; $('fy').checked = !!tilt.flipY;
+  $('sens').oninput = e => { tilt.sens = +e.target.value; $('sensOut').textContent = tilt.sens.toFixed(1) + 'x'; saveTilt(); };
+  $('fx').onchange = e => { tilt.flipX = e.target.checked; saveTilt(); };
+  $('fy').onchange = e => { tilt.flipY = e.target.checked; saveTilt(); };
+  $('setBtn').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+  const fromHash = (location.hash.slice(1) || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  $('code').value = fromHash || store.get('code', '');
+  const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  let room = null, code = '', th = 0, bs = 0, go = 0, ps = 0, hg = 0, useStick = false, stick = null, lastTv = 0, rtt = 0, seatN = -1, info = null, mode = '';
+  const COLORS = ['#ff6b5e', '#18c6a4', '#ffbf2e', '#8f6bff'], NAMES = ['Coral', 'Mint', 'Sunny', 'Violet'];
+  const aimNow = () => useStick ? (stick ? { steer: stick.x, pitch: stick.y } : { steer: 0, pitch: 0 }) : tilt.read();
+  const send = () => { if (!room) return; const a = aimNow(); room.send({ k: 'pad', id, s: +a.steer.toFixed(3), p: +a.pitch.toFixed(3), th, bs, go, ps, hg }); };
+
+  $('join').onclick = async () => {
+    code = $('code').value.toUpperCase().replace(/[^A-Z]/g, '');
+    if (code.length !== 4) { $('joinMsg').textContent = 'The code is 4 letters.'; return; }
+    if (!canPair()) { $('joinMsg').textContent = "Open this page from the game's GitHub link to pair."; return; }
+    store.set('code', code);
+    lockScreen('auto');
+    const ok = await tilt.start();
+    useStick = !ok;
+    $('joinCard').hidden = true; $('playCard').hidden = false;
+    $('stickBtn').textContent = useStick ? 'Steer with tilt' : 'Steer with thumb';
+    if (!ok) $('info').textContent = 'No motion data from this browser, so drag on the sky strip to steer.';
+    try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+    room = joinRoom(code, 'pad', onTv, () => {});
+    setInterval(() => { if (room) room.send({ k: 'ping', id, t: performance.now() }); }, 1500);
+    loop();
+  };
+  function onTv(m) {
+    if (m.k === 'tv') {
+      lastTv = performance.now(); mode = m.mode;
+      if (Array.isArray(m.seats)) {
+        const n = m.seats.indexOf(id); seatN = n;
+        $('seat').textContent = n >= 0 ? `Player ${n + 1}: ${NAMES[n]}` : m.seats.length >= 4 ? 'Watching: 4 pilots already' : 'You fly in the next flight';
+        if (n >= 0) document.documentElement.style.setProperty('--c', COLORS[n]);
+        info = n >= 0 && Array.isArray(m.info) ? m.info[n] : null;
+      }
+      const big = $('big');
+      if (m.mode === 'title' || m.mode === 'results') big.innerHTML = 'Tap to fly<small>starts the next flight</small>';
+      else if (m.mode === 'hangar') big.innerHTML = 'In the hangar<small>tap Hangar to leave</small>';
+      else if (info && info.st === 'hold') big.innerHTML = 'Hold to throw<small>let go to throw it</small>';
+      else if (info && info.st === 'fly') big.innerHTML = `Tap to puff<small>${info.puffs} puff${info.puffs === 1 ? '' : 's'} left</small>`;
+      else if (info) big.innerHTML = `Landed: ${info.dist} m<small>waiting for the others</small>`;
+      $('info').textContent = m.paused ? 'Paused. Tap Pause again to keep flying.' : info && info.st !== 'hold' ? `${info.dist} m` : '';
+    }
+    if (m.k === 'pong' && m.id === id && Number.isFinite(m.t)) rtt = performance.now() - m.t;
+    if (m.k === 'buzz' && Number.isFinite(m.ms) && (!m.id || m.id === id)) vib(Math.min(400, m.ms));
+  }
+  const big = $('big');
+  big.addEventListener('pointerdown', e => {
+    e.preventDefault(); big.setPointerCapture(e.pointerId); big.classList.add('held');
+    if (mode === 'title' || mode === 'results') { go++; vib(20); send(); return; }
+    th = 1; bs++; vib(15); send();
+  });
+  const release = () => { big.classList.remove('held'); if (th) { th = 0; send(); } };
+  big.addEventListener('pointerup', release); big.addEventListener('pointercancel', release);
+  big.addEventListener('contextmenu', e => e.preventDefault());
+  $('rec').onclick = () => { tilt.recenter(); vib(15); };
+  $('go').onclick = () => { go++; vib(15); send(); };
+  $('ps').onclick = () => { ps++; vib(15); send(); };
+  $('hg').onclick = () => { hg++; vib(15); send(); };
+  $('stickBtn').onclick = async () => {
+    if (useStick) { const ok = await tilt.start(); if (!ok) return; useStick = false; } else useStick = true;
+    $('stickBtn').textContent = useStick ? 'Steer with tilt' : 'Steer with thumb';
+    $('viewTag').textContent = useStick ? 'Drag to steer: sideways to turn, up to climb' : 'Point where you want to fly';
+  };
+  const view = $('view');
+  view.addEventListener('pointerdown', e => { if (!useStick) return; stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0 }; view.setPointerCapture(e.pointerId); });
+  view.addEventListener('pointermove', e => { if (!stick || e.pointerId !== stick.id) return; stick.x = Math.max(-1, Math.min(1, (e.clientX - stick.x0) / 90)); stick.y = Math.max(-1, Math.min(1, (stick.y0 - e.clientY) / 60)); });
+  const up = e => { if (stick && e.pointerId === stick.id) stick = null; };
+  view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  const pv = $('pv'), g = pv.getContext('2d');
+  let lastSend = 0;
+  function loop() {
+    const t = performance.now(), a = aimNow();
+    if (room && t - lastSend > 33) { lastSend = t; send(); }
+    g.clearRect(0, 0, pv.width, pv.height);
+    g.strokeStyle = 'rgba(47,111,181,.3)'; g.lineWidth = 3; g.setLineDash([10, 10]); g.beginPath(); g.moveTo(0, 110); g.lineTo(600, 110); g.moveTo(300, 0); g.lineTo(300, 220); g.stroke(); g.setLineDash([]);
+    const col = getComputedStyle(document.documentElement).getPropertyValue('--c').trim() || '#ff6b5e';
+    g.save(); g.translate(300 + a.steer * 230, 110 - a.pitch * 85); g.rotate(a.steer * 0.5); drawPlaneShape(g, 0, 0, 150, -Math.PI / 2 - a.pitch * 0.4, { color: '#fffdf6', fold: '#d9d3c0' }, col); g.restore();
+    const live = t - lastTv < 2500;
+    $('status').textContent = !room ? '' : !room.up ? 'Connecting…' : live ? (rtt ? `connected, about ${Math.round(rtt / 2)} ms` : 'connected') : `Waiting for the big screen (${code})`;
+    requestAnimationFrame(loop);
+  }
+}
+</script>
+</body>
+</html>

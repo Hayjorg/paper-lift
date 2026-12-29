@@ -1,0 +1,41 @@
+// Phone controller in jsdom: joins with a code, tilts (fake sensor), holds and releases the big button.
+// Run: DEV=/path/with/node_modules/package.json node tests/phone.test.mjs
+import { createRequire } from 'module';
+import fs from 'fs';
+const require = createRequire(process.env.DEV || import.meta.url);
+const { JSDOM } = require('jsdom'); const { createCanvas } = require('canvas');
+const root = new URL('../', import.meta.url);
+const src = fs.readFileSync(new URL('phone.html', root), 'utf8');
+const mod = src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/'\.\/js\/(\w+)\.js'/g, (m, n) => `'${new URL('js/' + n + '.js', root).href}'`);
+const dom = new JSDOM(src.replace(/<script[\s\S]*?<\/script>/g, ''), { url: 'https://hayjorg.github.io/paper-lift/phone.html#ABCD', pretendToBeVisual: true });
+const w = dom.window, sent = []; let sock;
+w.HTMLCanvasElement.prototype.getContext = function () { if (!this._c) this._c = createCanvas(this.width, this.height); return this._c.getContext('2d'); };
+w.WebSocket = class { constructor() { sock = this; this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 0); } send(s) { if (s !== 'ping') sent.push(JSON.parse(s).m); } close() {} };
+w.navigator.vibrate = () => true;
+for (const k of ['window', 'document', 'navigator', 'localStorage', 'location', 'screen', 'WebSocket', 'getComputedStyle']) { try { Object.defineProperty(globalThis, k, { value: w[k], configurable: true, writable: true }); } catch (e) {} }
+globalThis.addEventListener = w.addEventListener.bind(w);
+let rafs = []; globalThis.requestAnimationFrame = f => rafs.push(f);
+const tmp = new URL('./.phone-run.mjs', import.meta.url); fs.writeFileSync(tmp, mod);
+await import(tmp.href); fs.unlinkSync(tmp);
+const $ = id => w.document.getElementById(id);
+let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const tick = async n => { for (let i = 0; i < n; i++) { const f = rafs; rafs = []; f.forEach(fn => fn()); await sleep(36); } };
+ok($('code').value === 'ABCD', 'code from the QR link');
+const ori = (beta, gamma, alpha = 0) => { const e = new w.Event('deviceorientation'); e.alpha = alpha; e.beta = beta; e.gamma = gamma; w.dispatchEvent(e); };
+const joining = $('join').onclick(); await sleep(50); ori(0, 0); await joining; $('rec').onclick();
+ok(!$('playCard').hidden, 'joined');
+await sleep(10); sock.onmessage({ data: JSON.stringify({ t: 'planes/v1/ABCD/tv', m: { k: 'tv', mode: 'ready', seats: ['x', JSON.parse(w.localStorage.getItem('paperlift.pad.id'))], info: [null, { st: 'hold', puffs: 2, dist: 0 }] } }) });
+ok(/Player 2/.test($('seat').textContent), 'seat shown: ' + $('seat').textContent);
+ok(/Hold to throw/.test($('big').textContent), 'big button says hold to throw');
+ori(20, 0); await tick(3);
+const last = () => sent.filter(m => m.k === 'pad').at(-1);
+ok(last().p > 0.3, 'pointing up climbs: p=' + last().p);
+ori(-25, 0, 0); await tick(3);
+ok(last().p < -0.3, 'pointing down dives: p=' + last().p);
+ori(0, 0, -20); await tick(3);
+ok(last().s > 0.3 && Math.abs(last().p) < 0.1, 'pointing right turns right: s=' + last().s);
+const big = $('big'); big.setPointerCapture = () => {};
+big.dispatchEvent(new w.Event('pointerdown')); ok(last().th === 1 && last().bs === 1, 'holding the big button sends throw');
+big.dispatchEvent(new w.Event('pointerup')); ok(last().th === 0, 'letting go releases');
+console.log(fail ? `${fail} failed` : 'phone ok'); process.exit(fail ? 1 : 0);

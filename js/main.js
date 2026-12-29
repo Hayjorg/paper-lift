@@ -1,0 +1,352 @@
+// Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js';
+import { createScene } from './scene.js';
+import { drawPlaneShape } from './draw2d.js';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js';
+import { load, save } from './save.js';
+import { joinRoom, canPair, makeCode } from './net.js';
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const cv = $('game');
+const V = createScene(cv, globalThis.__paperLiftRenderer ? { renderer: globalThis.__paperLiftRenderer } : {});
+let S = load(); setMusic(S.music); setSfx(S.sfx);
+let W = innerWidth, H = innerHeight;
+addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
+
+/* ---------- game state ---------- */
+const G = { mode: 'title', paused: false, world: null, spot: null, planes: [], seats: [], time: 0, endT: 0, results: null, flyT: 0, views: [] };
+const spotOf = id => SPOTS.find(s => s.id === id) || SPOTS[0];
+
+/* ---------- input: keyboard, mouse, gamepads, phones ---------- */
+const keys = new Set(); let localBoost = 0, localUsedT = -1e9, mouse = { x: 0.5, y: 0.5, used: -1e9, down: false };
+const now = () => performance.now();
+addEventListener('keydown', e => {
+  unlock();
+  if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
+  keys.add(e.code); localUsedT = now();
+  if (e.code === 'Space') { e.preventDefault(); if (G.mode !== 'hangar') localBoost++; }
+  if (/^Arrow/.test(e.code)) e.preventDefault();
+  if (e.code === 'Escape' || e.code === 'KeyP') togglePause();
+  if (e.code === 'Enter') primary();
+  if (e.code === 'KeyH' && (G.mode === 'title' || G.mode === 'results')) openHangar();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+cv.addEventListener('pointermove', e => { mouse.x = e.clientX / W; mouse.y = e.clientY / H; mouse.used = now(); });
+cv.addEventListener('pointerdown', e => { unlock(); mouse.down = true; mouse.used = now(); localUsedT = now(); localBoost++; });
+addEventListener('pointerup', () => { mouse.down = false; });
+addEventListener('blur', () => { keys.clear(); mouse.down = false; if (G.mode === 'fly' || G.mode === 'ready') { G.paused = true; showPause(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && (G.mode === 'fly' || G.mode === 'ready')) { G.paused = true; showPause(); } });
+
+const pads = new Map();
+function readGamepads() {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const gp of list) {
+    if (!gp) continue;
+    let p = pads.get(gp.index); if (!p) { p = { boost: 0, prevA: false, prevStart: false, prevB: false, used: -1e9, pitch: 0, steer: 0, throw: false }; pads.set(gp.index, p); }
+    const btn = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const a = btn(0), st = btn(9), b = btn(1), x = gp.axes[0] || 0, y = gp.axes[1] || 0;
+    p.steer = Math.abs(x) > 0.12 ? x : btn(15) ? 1 : btn(14) ? -1 : 0;
+    p.pitch = Math.abs(y) > 0.12 ? -y : btn(12) ? 1 : btn(13) ? -1 : 0;
+    if (a && !p.prevA) { p.boost++; p.used = now(); unlock(); }
+    if (st && !p.prevStart) primary();
+    if (b && !p.prevB && G.mode === 'hangar') closeHangar();
+    if (Math.abs(p.pitch) + Math.abs(p.steer) > 0.3) p.used = now();
+    p.throw = a; p.prevA = a; p.prevStart = st; p.prevB = b;
+  }
+}
+function localInput() {
+  let pitch = 0, steer = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) pitch += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) pitch -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) steer += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) steer -= 1;
+  // the mouse points like a remote: where it sits in your view is where the plane heads
+  if (!pitch && !steer && now() - mouse.used < 5000) {
+    const v = G.views[G.seats.indexOf('local')] || [0, 0, W, H], cx = (v[0] + v[2] / 2) / W, cy = 1 - (v[1] + v[3] / 2) / H;
+    steer = clamp((mouse.x - cx) / (v[2] / W * 0.32), -1, 1); pitch = clamp((cy - mouse.y) / (v[3] / H * 0.32), -1, 1);
+  }
+  const g = pads.get(0);
+  let thr = keys.has('Space') || mouse.down, boost = localBoost;
+  if (g) { if (!pitch) pitch = g.pitch; if (!steer) steer = g.steer; thr = thr || g.throw; boost += g.boost; }
+  return { steer, pitch, throw: thr, boost };
+}
+// phones
+const phones = new Map(), phoneOrder = []; let room = null, code = '';
+const phoneUrl = () => new URL('phone.html#' + code, location.href).href;
+function setupPairing() {
+  if (!canPair()) { $('pairBox').innerHTML = '<p>Phones pair on the GitHub Pages version of this game. Here, fly with the keyboard (arrows or WASD, hold Space to throw), the mouse or a gamepad.</p>'; return; }
+  let kept = null; try { kept = JSON.parse(localStorage.getItem('paperlift.code')); } catch (e) {}
+  code = kept && Date.now() - kept.t < 6 * 3600e3 ? kept.code : makeCode();
+  try { localStorage.setItem('paperlift.code', JSON.stringify({ code, t: Date.now() })); } catch (e) {}
+  $('pCode').textContent = code; $('pUrl').textContent = phoneUrl();
+  try { if (window.qrcode) { const q = window.qrcode(0, 'M'); q.addData(phoneUrl()); q.make(); $('pQR').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } } catch (e) {}
+  room = joinRoom(code, 'tv', onPad, () => pairState());
+  setInterval(tellPhones, 400);
+}
+function tellPhones() {
+  if (!room) return;
+  const seats = G.seats.length ? G.seats : activeSeats();
+  room.send({ k: 'tv', mode: G.mode, paused: G.paused, seats, info: seats.map(id => { const p = G.planes.find(q => q.ctl === id); return p ? { st: p.state, puffs: p.puffs, dist: Math.round(p.dist) } : null; }) });
+  pairState();
+}
+function onPad(m) {
+  if (!m || typeof m.id !== 'string' || m.id.length > 40) return;
+  if (m.k === 'ping' && Number.isFinite(m.t)) { room.send({ k: 'pong', id: m.id, t: m.t }); return; }
+  if (m.k !== 'pad') return;
+  let p = phones.get(m.id); const fresh = !p;
+  if (!p) { p = { bs: m.bs | 0, go: m.go | 0, ps: m.ps | 0, hg: m.hg | 0 }; phones.set(m.id, p); }
+  p.pitch = clamp(+m.p || 0, -1, 1); p.steer = clamp(+m.s || 0, -1, 1); p.throw = !!m.th; p.last = now(); p.boost = m.bs | 0;
+  if ((m.go | 0) > p.go) primary(); p.go = m.go | 0;
+  if ((m.ps | 0) > p.ps) togglePause(); p.ps = m.ps | 0;
+  if ((m.hg | 0) > p.hg) { if (G.mode === 'hangar') closeHangar(); else if (G.mode === 'title' || G.mode === 'results') openHangar(); } p.hg = m.hg | 0;
+  if (fresh && !phoneOrder.includes(m.id)) phoneOrder.push(m.id);
+  if (fresh) { toast(`A phone joined. ${phoneCount()} connected.`); sfx.click(); pairState(); if (G.mode === 'ready') joinMidFlight(m.id); }
+}
+const livePhones = () => phoneOrder.filter(id => phones.get(id) && now() - phones.get(id).last < 3000);
+const phoneCount = () => livePhones().length;
+function pairState() {
+  if (!canPair()) return;
+  const n = phoneCount();
+  $('pState').textContent = !room || !room.up ? 'Connecting to the pairing server…' : n ? `${n} phone${n > 1 ? 's' : ''} connected` : 'Ready for phones';
+}
+function buzz(ctl, ms) { if (room && ctl && ctl !== 'local' && !ctl.startsWith('pad')) room.send({ k: 'buzz', id: ctl, ms }); }
+// Who flies: every connected phone, plus the keyboard / mouse / first gamepad if used lately or if no phone is here.
+function activeSeats() {
+  const s = [], ph = livePhones();
+  if (!ph.length || now() - localUsedT < 60000 || (pads.get(0) && now() - pads.get(0).used < 60000)) s.push('local');
+  for (const [i, p] of pads) if (i > 0 && now() - p.used < 60000) s.push('pad' + i);
+  for (const id of ph) s.push(id);
+  return s.slice(0, 4);
+}
+function inputFor(ctl) {
+  if (ctl === 'local') return localInput();
+  if (ctl.startsWith('pad')) { const p = pads.get(+ctl.slice(3)); return p ? { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost } : { steer: 0, pitch: 0, throw: false, boost: 0 }; }
+  const p = phones.get(ctl); if (!p || now() - p.last > 3000) return { steer: 0, pitch: 0, throw: false, boost: p ? p.boost : 0 };
+  return { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost };
+}
+
+/* ---------- flow ---------- */
+function newWorld(spot, seed) { const w = makeWorld(spot, seed); V.setSpot(spot); V.clearPlanes(); V.resetCams(); return w; }
+function startFlight() {
+  unlock();
+  G.spot = spotOf(S.spot); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1);
+  G.seats = activeSeats();
+  G.planes = G.seats.map((ctl, i) => { const p = makePlane(i, S.plane, S.up, G.spot); p.ctl = ctl; p.boosts = inputFor(ctl).boost | 0; return p; });
+  G.mode = 'ready'; G.time = 0; G.endT = 0; G.paused = false; G.flyT = 0; demo = null;
+  hideAll(); $('hud').hidden = false; $('hint').hidden = false;
+  $('hint').innerHTML = G.planes.length > 1
+    ? 'Everyone: hold your throw button to wind up, let go to throw. Point your phone where you want to fly. Tap again in the air to puff. Circle inside an updraft to climb.'
+    : 'Hold <b>Space</b>, the mouse or the phone\'s big button to wind up, let go to throw. Steer with the <b>arrows</b>, the mouse or by pointing the phone. Circle inside an updraft to climb.';
+  hud();
+}
+function joinMidFlight(ctl) {
+  if (G.mode !== 'ready' || G.seats.includes(ctl) || G.seats.length >= 4) return;
+  if (G.planes.some(p => p.state !== 'hold')) return;
+  G.seats.push(ctl); const p = makePlane(G.planes.length, S.plane, S.up, G.spot); p.ctl = ctl; p.boosts = inputFor(ctl).boost | 0; G.planes.push(p); hud();
+}
+function primary() {
+  unlock();
+  if (G.mode === 'title' || G.mode === 'results') startFlight();
+  else if (G.mode === 'hangar') closeHangar();
+  else if (G.paused) togglePause();
+}
+function togglePause() {
+  if (G.mode !== 'fly' && G.mode !== 'ready') return;
+  G.paused = !G.paused; if (G.paused) showPause(); else $('pause').hidden = true;
+}
+function showPause() { $('pause').hidden = false; }
+function endFlight() {
+  G.mode = 'results'; $('hint').hidden = true;
+  const res = G.planes.map(p => ({ seat: p.seat, dist: p.dist, maxY: p.maxY, balloons: p.balloons, rides: p.rides, bestStreak: p.bestStreak, perfect: p.perfect, scraps: scrapsFor(p), climbed: p.climbed }));
+  const total = res.reduce((a, r) => a + r.scraps, 0), team = res.reduce((a, r) => a + r.dist, 0);
+  const best = Math.max(...res.map(r => r.dist)), old = S.best[G.spot.id] || 0, newBest = best > old + 0.5;
+  const coop = res.length > 1 ? Math.round(total * 0.1 * (res.length - 1)) : 0;
+  S.scraps += total + coop; S.flights++; S.total += team; if (newBest) S.best[G.spot.id] = best;
+  save(S);
+  G.results = { res, total, coop, team, best, newBest };
+  showResults();
+  if (newBest) sfx.best(); else sfx.coin();
+}
+
+/* ---------- main loop ---------- */
+const DT = 1 / 120; let acc = 0, last = now(), cellT = 0;
+function frame() {
+  const t = now(), dt = Math.min(0.1, (t - last) / 1000); last = t;
+  readGamepads();
+  if (!G.paused) { acc += dt; while (acc >= DT) { tick(DT); acc -= DT; } }
+  render(G.paused ? 0 : dt);
+  requestAnimationFrame(frame);
+}
+function tick(dt) {
+  G.time += dt;
+  if (G.mode === 'title' || G.mode === 'hangar') { demoTick(dt); return; }
+  if (G.mode !== 'ready' && G.mode !== 'fly' && G.mode !== 'results') return;
+  const ev = [];
+  updateTeam(G.planes);
+  for (const p of G.planes) {
+    let inp = G.mode === 'results' ? { steer: 0, pitch: 0, throw: false, boost: p.boosts } : inputFor(p.ctl);
+    if (p.state === 'hold' && G.mode === 'fly' && G.flyT > 15) inp = { steer: 0, pitch: 0.3, throw: p.charge < 0.5, boost: p.boosts };
+    stepPlane(p, inp, G.world, dt, G.planes, ev);
+  }
+  if (G.mode === 'ready' && G.planes.some(p => p.state !== 'hold')) { G.mode = 'fly'; G.flyT = 0; $('hint').hidden = true; }
+  if (G.mode === 'fly') {
+    G.flyT += dt;
+    if (G.planes.every(p => p.state === 'done')) { G.endT += dt; if (G.endT > 1.5) endFlight(); }
+  }
+  cellT += dt; if (cellT > 0.5) { cellT = 0; ensureAround(G.world, G.planes); }
+  for (const e of ev) onEvent(e);
+}
+function onEvent(e) {
+  const p = G.planes[e.seat], ctl = p && p.ctl;
+  if (e.t === 'pop') { V.burst('pop', e.x, e.y, e.z, e.color, 26); V.shake(e.seat, 0.35); say(e.seat, G.planes.length > 1 ? '+1 puff for everyone' : '+1 puff'); sfx.pop(); buzz(ctl, 60); }
+  else if (e.t === 'ride') { say(e.seat, e.streak > 1 ? `Updraft chain x${e.streak}!` : 'Updraft! Circle to climb', e.streak > 2); sfx.ride(e.streak); buzz(ctl, e.streak > 1 ? 50 : 30); }
+  else if (e.t === 'boost') { V.burst('puff', e.x, e.y, e.z, '#ffffff', 12); sfx.puff(); buzz(ctl, 40); }
+  else if (e.t === 'empty') { sfx.empty(); say(e.seat, 'No puffs left. Pop a balloon!'); }
+  else if (e.t === 'throw') { sfx.throw(e.perfect); if (e.perfect) say(e.seat, 'Perfect throw!', true); buzz(ctl, e.perfect ? 80 : 30); }
+  else if (e.t === 'touch') { V.burst('dust', e.x, 0.3, e.z, G.spot.theme === 'sea' ? '#d8f1ff' : '#e9dcc0', 14); sfx.land(); buzz(ctl, 120); }
+  else if (e.t === 'land') say(e.seat, `Landed: ${Math.round(p.dist)} m`, true);
+}
+
+// title screen: a quiet demo flight behind the menu
+let demo = null;
+function demoTick(dt) {
+  if (!demo || demo.p.state === 'done' || demo.t > 40) {
+    const spot = spotOf(S.spot); demo = { spot, w: newWorld(spot, (Math.random() * 1e6) | 1), p: makePlane(0, S.plane, S.up, spot), t: 0 };
+  }
+  demo.t += dt;
+  const ev = []; stepPlane(demo.p, autopilot(demo.p, demo.w, 1), demo.w, dt, [demo.p], ev);
+  for (const e of ev) if (e.t === 'pop') V.burst('pop', e.x, e.y, e.z, e.color, 16);
+  if (((demo.t * 120) | 0) % 60 === 0) ensureAround(demo.w, [demo.p]);
+}
+function render(dt) {
+  const flying = G.mode === 'title' || G.mode === 'hangar' ? (demo ? [demo.p] : []) : G.planes;
+  const world = G.mode === 'title' || G.mode === 'hangar' ? (demo && demo.w) : G.world;
+  if (!world || !flying.length) return;
+  V.sync(world);
+  V.update(flying, G.time, dt, G.mode === 'title' || G.mode === 'hangar' ? 0 : (S.best[G.spot.id] || 0));
+  G.views = V.render(flying, W, H);
+  if (G.mode === 'ready' || G.mode === 'fly') {
+    const live = G.planes.filter(p => p.state === 'fly');
+    ambience(live.length ? Math.max(...live.map(p => p.v)) : 0, live.length ? Math.max(...live.map(p => p.inLift)) : 0, dt);
+    hud();
+  } else ambience(0, 0, dt);
+}
+
+/* ---------- HUD and screens ---------- */
+let hudKey = '';
+const sayT = [0, 0, 0, 0], sayTxt = ['', '', '', ''], sayBig = [false, false, false, false];
+function say(seat, text, big = false) { sayTxt[seat] = text; sayT[seat] = now(); sayBig[seat] = big; }
+function arrowTo(p) {
+  // a little arrow toward the nearest updraft ahead, so you can hunt the next one
+  let best = null, bd = 1e9;
+  for (const d of G.world.drafts) { const dist = Math.hypot(d.x - p.x, d.z - p.z); if (dist < bd && dist > d.r && p.y < d.top + 6) { bd = dist; best = d; } }
+  if (!best || bd > 220) return '';
+  const ang = Math.atan2(best.z - p.z, best.x - p.x) - p.psi, deg = ((ang * 180 / Math.PI) % 360 + 540) % 360 - 180;
+  return `<span class="arrow" style="transform:rotate(${deg.toFixed(0)}deg)">➤</span><span class="small">${Math.round(bd)} m</span>`;
+}
+function hud() {
+  if (G.mode !== 'ready' && G.mode !== 'fly') { $('hud').hidden = true; return; }
+  const multi = G.planes.length > 1;
+  const html = G.planes.map((p, i) => {
+    const v = G.views[i] || [0, 0, W, H], col = PLAYER_COLORS[p.seat];
+    const dots = '●'.repeat(Math.max(0, p.puffs)) + '○'.repeat(Math.max(0, p.st.puffs - p.puffs));
+    const msg = now() - sayT[i] < 1800 ? `<div class="say${sayBig[i] ? ' big' : ''}">${sayTxt[i]}</div>` : '';
+    const lift = p.state === 'fly' && p.inLift > 0.6 ? `<span class="streak">rising ${p.inLift.toFixed(1)} m/s</span>` : '';
+    const power = p.state === 'hold' && p.held ? `<div class="power"><i style="width:${Math.round(p.power * 100)}%;background:${p.power > 0.88 ? '#ffe14d' : p.power > 0.6 ? '#7ee081' : '#fff'}"></i></div>` : '';
+    return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}">
+      <div class="chip"><b>${multi ? `P${p.seat + 1} ` : ''}${Math.round(p.dist)} m</b><span>height ${Math.round(p.y)} m</span><span class="puffs">${dots}</span>${lift}${p.streak > 1 && p.leftT < 5 ? `<span class="streak">chain x${p.streak}</span>` : ''}${p.drafting ? '<span class="streak">slipstream</span>' : ''}${p.state === 'fly' ? arrowTo(p) : ''}</div>
+      ${msg}${power}</div>`;
+  }).join('') + (multi ? `<div class="chip team">Team ${Math.round(G.planes.reduce((a, p) => a + p.dist, 0))} m</div>` : '');
+  if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; }
+  $('hud').hidden = false;
+}
+let toastT = null;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2600); }
+function hideAll() { for (const id of ['title', 'hangar', 'results', 'pause']) $(id).hidden = true; }
+function showTitle() {
+  G.mode = 'title'; hideAll(); $('title').hidden = false; $('hud').hidden = true; $('hint').hidden = true;
+  const sp = spotOf(S.spot), pl = PLANES.find(p => p.id === S.plane);
+  $('tSel').textContent = `${pl.name} from the ${sp.name}`;
+  $('tScraps').textContent = S.scraps;
+  $('tBest').textContent = S.best[sp.id] ? `Best here: ${Math.round(S.best[sp.id])} m` : 'No flights from here yet';
+}
+function showResults() {
+  hideAll(); $('results').hidden = false; $('hud').hidden = true;
+  const R = G.results, multi = R.res.length > 1;
+  $('rTitle').textContent = R.newBest ? `New best: ${Math.round(R.best)} m!` : multi ? `Team flight: ${Math.round(R.team)} m` : `${Math.round(R.best)} m`;
+  $('rRows').innerHTML = R.res.map(r => `<div class="rrow" style="--c:${PLAYER_COLORS[r.seat]}"><b>${multi ? `P${r.seat + 1} ${PLAYER_NAMES[r.seat]}` : 'Your flight'}</b><span>${Math.round(r.dist)} m</span><span>top ${Math.round(r.maxY)} m</span><span>${r.rides} updraft${r.rides === 1 ? '' : 's'}${r.bestStreak > 1 ? `, chain x${r.bestStreak}` : ''}</span><span>${r.balloons} balloon${r.balloons === 1 ? '' : 's'}</span><span class="sc">+${r.scraps}</span></div>`).join('');
+  $('rTotal').textContent = `+${R.total + R.coop} scraps${R.coop ? ` (includes ${R.coop} co-op bonus)` : ''}. You have ${S.scraps}.`;
+  $('rNext').textContent = nextGoal();
+}
+function nextGoal() {
+  const items = [...PLANES.filter(p => !S.planes.includes(p.id)).map(p => ({ n: p.name, c: p.cost })), ...SPOTS.filter(s => !S.spots.includes(s.id)).map(s => ({ n: s.name, c: s.cost })),
+    ...UPGRADES.filter(u => (S.up[u.id] | 0) < u.costs.length).map(u => ({ n: u.name, c: u.costs[S.up[u.id] | 0] }))].sort((a, b) => a.c - b.c);
+  const can = items.filter(i => i.c <= S.scraps);
+  if (can.length) return `You can buy ${can.length === 1 ? can[0].n : `${can.length} things`} in the hangar now.`;
+  return items.length ? `${items[0].c - S.scraps} more scraps for ${items[0].n}.` : 'You own everything. Go for distance!';
+}
+
+/* ---------- hangar ---------- */
+let tab = 'planes';
+function openHangar() { unlock(); G.mode = 'hangar'; hideAll(); $('hangar').hidden = false; renderHangar(); }
+function closeHangar() { sfx.click(); showTitle(); }
+function stat(label, v, max) { return `<div class="stat"><span>${label}</span><i><u style="width:${Math.round(clamp(v / max, 0.05, 1) * 100)}%"></u></i></div>`; }
+function renderHangar() {
+  $('hScraps').textContent = S.scraps;
+  for (const b of document.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+  let html = '';
+  if (tab === 'planes') html = PLANES.map(p => {
+    const own = S.planes.includes(p.id), sel = S.plane === p.id, st = planeStats(p.id, S.up);
+    return `<div class="card ${sel ? 'sel' : ''}"><canvas class="pic" data-plane="${p.id}" width="220" height="110"></canvas><h3>${p.name}</h3><p>${p.blurb}</p>
+      ${stat('Glide', st.ld, 12)}${stat('Speed', st.trim, 16)}${stat('Updraft grip', st.grip, 2.4)}${stat('Puffs', st.puffs, 7)}
+      ${sel ? '<button disabled>Flying this</button>' : own ? `<button data-pick-plane="${p.id}">Fly this</button>` : `<button data-buy-plane="${p.id}" ${S.scraps < p.cost ? 'disabled' : ''}>Buy for ${p.cost}</button>`}</div>`;
+  }).join('');
+  if (tab === 'spots') html = SPOTS.map(s => {
+    const own = S.spots.includes(s.id), sel = S.spot === s.id;
+    return `<div class="card ${sel ? 'sel' : ''}"><div class="spotpic th-${s.theme}"><b>${s.h} m up</b></div><h3>${s.name}</h3><p>${s.blurb}</p><p class="small">Best: ${S.best[s.id] ? Math.round(S.best[s.id]) + ' m' : 'none yet'}</p>
+      ${sel ? '<button disabled>Launching here</button>' : own ? `<button data-pick-spot="${s.id}">Launch here</button>` : `<button data-buy-spot="${s.id}" ${S.scraps < s.cost ? 'disabled' : ''}>Unlock for ${s.cost}</button>`}</div>`;
+  }).join('');
+  if (tab === 'upgrades') html = UPGRADES.map(u => {
+    const lv = S.up[u.id] | 0, max = u.costs.length, c = u.costs[lv];
+    return `<div class="card"><h3>${u.name}</h3><p>${u.blurb}</p><p class="lvl">${'■'.repeat(lv)}${'□'.repeat(max - lv)} level ${lv} of ${max}</p>
+      ${lv >= max ? '<button disabled>Maxed</button>' : `<button data-buy-up="${u.id}" ${S.scraps < c ? 'disabled' : ''}>Upgrade for ${c}</button>`}</div>`;
+  }).join('');
+  $('hList').innerHTML = html;
+  for (const c of document.querySelectorAll('canvas[data-plane]')) { const g = c.getContext('2d'); if (!g) continue; g.clearRect(0, 0, c.width, c.height); drawPlaneShape(g, 110, 58, 150, -0.12, PLANES.find(p => p.id === c.dataset.plane), '#ff6b5e'); }
+}
+$('hangar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tab) { tab = b.dataset.tab; sfx.click(); renderHangar(); return; }
+  const buy = (cost, fn) => { if (S.scraps < cost) return; S.scraps -= cost; fn(); save(S); sfx.buy(); renderHangar(); };
+  if (b.dataset.buyPlane) { const p = PLANES.find(x => x.id === b.dataset.buyPlane); buy(p.cost, () => { S.planes.push(p.id); S.plane = p.id; demo = null; }); }
+  if (b.dataset.pickPlane) { S.plane = b.dataset.pickPlane; save(S); sfx.click(); renderHangar(); demo = null; }
+  if (b.dataset.buySpot) { const s = SPOTS.find(x => x.id === b.dataset.buySpot); buy(s.cost, () => { S.spots.push(s.id); S.spot = s.id; demo = null; }); }
+  if (b.dataset.pickSpot) { S.spot = b.dataset.pickSpot; save(S); sfx.click(); renderHangar(); demo = null; }
+  if (b.dataset.buyUp) { const u = UPGRADES.find(x => x.id === b.dataset.buyUp); buy(u.costs[S.up[u.id] | 0], () => { S.up[u.id] = (S.up[u.id] | 0) + 1; demo = null; }); }
+  if (b.id === 'hBack') closeHangar();
+});
+
+/* ---------- buttons ---------- */
+$('bFly').onclick = () => { sfx.click(); startFlight(); };
+$('bHangar').onclick = () => { sfx.click(); openHangar(); };
+$('rAgain').onclick = () => { sfx.click(); startFlight(); };
+$('rHangar').onclick = () => { sfx.click(); openHangar(); };
+$('rTitle2').onclick = () => { sfx.click(); showTitle(); };
+$('pResume').onclick = () => togglePause();
+$('pQuit').onclick = () => { G.paused = false; showTitle(); };
+$('bMusic').onclick = () => { S.music = !S.music; setMusic(S.music); save(S); $('bMusic').textContent = 'Music: ' + (S.music ? 'on' : 'off'); };
+$('bSfx').onclick = () => { S.sfx = !S.sfx; setSfx(S.sfx); save(S); $('bSfx').textContent = 'Sound: ' + (S.sfx ? 'on' : 'off'); };
+$('bMusic').textContent = 'Music: ' + (S.music ? 'on' : 'off'); $('bSfx').textContent = 'Sound: ' + (S.sfx ? 'on' : 'off');
+let resetT = 0;
+$('bReset').onclick = () => {
+  if (now() - resetT > 4000) { resetT = now(); $('bReset').textContent = 'Tap again to start over'; setTimeout(() => $('bReset').textContent = 'Start over', 4000); return; }
+  resetT = 0; $('bReset').textContent = 'Start over';
+  S = Object.assign(load(), { scraps: 0, planes: ['dart'], plane: 'dart', spots: ['yard'], spot: 'yard', up: {}, best: {}, flights: 0, total: 0 }); save(S); demo = null; showTitle();
+};
+
+window.__paperLift = { G, S: () => S, startFlight, primary, openHangar, closeHangar, showTitle, inputFor, V, liftAt };
+setupPairing();
+showTitle();
+requestAnimationFrame(frame);
