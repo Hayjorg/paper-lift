@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513318';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798513318';
-import { createScene } from './scene.js?v=1798513318';
-import { drawPlaneShape } from './draw2d.js?v=1798513318';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513318';
-import { load, save } from './save.js?v=1798513318';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798513318';
-import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798513318';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513546';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798513546';
+import { createScene } from './scene.js?v=1798513546';
+import { drawPlaneShape } from './draw2d.js?v=1798513546';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513546';
+import { load, save } from './save.js?v=1798513546';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798513546';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798513546';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -198,8 +198,30 @@ function tick(dt) {
     G.flyT += dt;
     if (G.planes.every(p => p.state === 'done')) { G.endT += dt; if (G.endT > 1.5) endFlight(); }
   }
-  cellT += dt; if (cellT > 0.5) { cellT = 0; ensureAround(G.world, G.planes); }
+  cellT += dt; if (cellT > 0.5) { cellT = 0; ensureAround(G.world, G.planes); moreTown(G.planes); }
   for (const e of ev) onEvent(e);
+}
+/* ---------- more real map as you fly past the edge of the town ---------- */
+// one stretch at a time, nearest to a flying plane first, kept in the browser so the next flight is instant
+let tileBusy = false;
+function moreTown(planes) {
+  if (!town || tileBusy || !planes.length) return;
+  let next = null;
+  for (const p of planes) { if (p.state === 'done') continue; const t = tilesNeeded(town, p.x, p.z)[0]; if (t && (!next || t.d < next.d)) next = t; }
+  if (!next) return;
+  const T = town, key = 'paperlift.tile.' + T.lat.toFixed(5) + ',' + T.lon.toFixed(5) + '.' + next.key;
+  T.tiles.set(next.key, 'loading'); tileBusy = true;
+  let cached = null; try { cached = JSON.parse(localStorage.getItem(key)); } catch (e) {}
+  (cached ? Promise.resolve(cached) : fetchTile(T, next.i, next.j).then(m => { try { localStorage.setItem(key, JSON.stringify(m)); } catch (e) {} return m; }))
+    .then(m => {
+      if (town !== T) return;
+      T.tiles.set(next.key, 'done');
+      const piece = addWays(T, m.ways);
+      if (G.world && G.world.town === T) addTownPiece(G.world, piece);
+      V.addTownPiece(T, piece);
+    })
+    .catch(() => { T.tiles.set(next.key, 'failed'); setTimeout(() => { if (T.tiles.get(next.key) === 'failed') T.tiles.delete(next.key); }, 20000); })
+    .finally(() => { tileBusy = false; });
 }
 function onEvent(e) {
   const p = G.planes[e.seat], ctl = p && p.ctl;

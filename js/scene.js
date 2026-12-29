@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798513318';
-import { PLAYER_COLORS } from './data.js?v=1798513318';
-import { inPoly } from './town.js?v=1798513318';
+import * as THREE from '../vendor/three.module.min.js?v=1798513546';
+import { PLAYER_COLORS } from './data.js?v=1798513546';
+import { inPoly, hitBuilding } from './town.js?v=1798513546';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -124,13 +124,14 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(46, 40, 6, 14);
   }, true);
   const roofTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }, true);
-  function buildTown(T) {
+  // piece: the buildings, streets and areas to draw now (the whole town at first, then each newly loaded stretch)
+  function buildTown(T, piece = T) {
     const grp = new THREE.Group(), col = new THREE.Color();
     // walls
     let P = [], N = [], U = [], C = [];
     const quad = (a, b, c, d, n, uv, color) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) { N.push(...n); C.push(color.r, color.g, color.b); } U.push(...uv[0], ...uv[1], ...uv[2], ...uv[0], ...uv[2], ...uv[3]); };
     const P2 = [], N2 = [], U2 = [], C2 = [], keep = [P, N, U, C];
-    for (const b of T.buildings) {
+    for (const b of piece.buildings) {
       if (b.style === 'house') { P = P2; N = N2; U = U2; C = C2; } else { [P, N, U, C] = keep; }
       col.set(b.wall); const c2 = col.clone(); let run = 0;
       for (let i = 0; i < b.pts.length; i++) {
@@ -160,9 +161,9 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     };
     // houses get a pitched roof over their footprint's long side; everything else stays flat-topped
     const pitched = b => b.style === 'house' && b.pts.length <= 10 && !b.launch;
-    grp.add(new THREE.Mesh(flat(T.buildings.filter(b => !pitched(b)).map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
+    grp.add(new THREE.Mesh(flat(piece.buildings.filter(b => !pitched(b)).map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
     const gp = [], gc = [];
-    for (const b of T.buildings) {
+    for (const b of piece.buildings) {
       if (!pitched(b)) continue;
       // the footprint's longest edge sets the ridge direction; fit a box around the footprint in that direction
       let best = 0, ang = 0;
@@ -180,7 +181,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     }
     if (gp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3)); g.computeVertexNormals(); g.userData.own = true; grp.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))); }
     const AREA = { park: '#79c25e', wood: '#4f8f45', water: '#3d8fd6', parking: '#8d9099' };
-    grp.add(new THREE.Mesh(flat(T.areas.sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
+    grp.add(new THREE.Mesh(flat(piece.areas.slice().sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
     // streets as flat ribbons, with a pale line down the middle of the wide ones
     const rp = [], rc = [], dark = new THREE.Color('#4a4e57'), lane = new THREE.Color('#e9e2c8');
     const ribbon = (pts, w, y, c) => {
@@ -190,28 +191,28 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         for (const v of [[x0 - nx, z0 - nz], [x1 - nx, z1 - nz], [x1 + nx, z1 + nz], [x0 - nx, z0 - nz], [x1 + nx, z1 + nz], [x0 + nx, z0 + nz]]) { rp.push(v[0], y, v[1]); rc.push(c.r, c.g, c.b); }
       }
     };
-    for (const r of T.roads) ribbon(r.pts, r.w, 0.05, dark);
-    for (const r of T.roads) if (r.w >= 8) ribbon(r.pts, 0.35, 0.06, lane);
+    for (const r of piece.roads) ribbon(r.pts, r.w, 0.05, dark);
+    for (const r of piece.roads) if (r.w >= 8) ribbon(r.pts, 0.35, 0.06, lane);
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); rg.computeVertexNormals(); rg.userData.own = true;
     grp.add(new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
     // trees: along homey streets, and scattered in parks and woods
     const trees = [];
     let k = 0;
-    for (const r of T.roads) {
+    for (const r of piece.roads) {
       if (!['residential', 'living_street', 'tertiary', 'unclassified'].includes(r.kind)) continue;
       for (let i = 0; i < r.pts.length - 1; i++) {
         const [x0, z0] = r.pts[i], [x1, z1] = r.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
         for (let s = 6; s < L; s += 16) { const f = s / L, nx = -(z1 - z0) / L, nz = (x1 - x0) / L, side = (k++ % 2 ? 1 : -1) * (r.w / 2 + 2.2); trees.push([x0 + (x1 - x0) * f + nx * side, z0 + (z1 - z0) * f + nz * side]); }
       }
     }
-    for (const a of T.areas) {
+    for (const a of piece.areas) {
       if (a.kind !== 'park' && a.kind !== 'wood') continue;
       const n = Math.min(80, Math.floor(a.area / (a.kind === 'wood' ? 90 : 350)));
       let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9; for (const [x, z] of a.pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z); }
       for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) { const x = mnx + Math.random() * (mxx - mnx), z = mnz + Math.random() * (mxz - mnz); if (inPoly(x, z, a.pts)) { trees.push([x, z]); i++; } }
     }
     // keep trees out of buildings and off the launch spot
-    const ok = trees.filter(([x, z]) => Math.hypot(x, z) > 12 && !T.buildings.some(b => x > b.box[0] - 1 && x < b.box[2] + 1 && z > b.box[1] - 1 && z < b.box[3] + 1 && inPoly(x, z, b.pts))).slice(0, 2500);
+    const ok = trees.filter(([x, z]) => Math.hypot(x, z) > 12 && !hitBuilding(T, x, 1, z) && !hitBuilding(T, x + 1, 1, z) && !hitBuilding(T, x - 1, 1, z)).slice(0, 2500);
     if (ok.length) {
       const trunk = new THREE.InstancedMesh(geo.cyl, mat('#7a5a3a'), ok.length), crown = new THREE.InstancedMesh(geo.ball, new THREE.MeshLambertMaterial({ color: '#ffffff' }), ok.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), tc = new THREE.Color();
@@ -462,7 +463,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const [vx, vy, vw, vh] = view; return [vx + (v3.x + 1) / 2 * vw, H - (vy + (v3.y + 1) / 2 * vh)];
   }
 
-  return { renderer, scene, setSpot, townHas: () => !!townGroup, sync, update, render, burst, shake, popBalloon, clearPlanes, resetCams, project, layout, camFor, objs };
+  return { renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
   function textSprite(text, color, round) {

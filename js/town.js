@@ -15,19 +15,45 @@ export async function geocode(name) {
   return { lat: +a[0].lat, lon: +a[0].lon, name: a[0].display_name.split(',').slice(0, 3).join(',') };
 }
 
-export async function fetchTown(lat, lon, radius = RADIUS) {
-  const A = `(around:${radius},${lat},${lon})`;
-  const q = `[out:json][timeout:30];(way["building"]${A};way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian)$"]${A};way["leisure"~"^(park|pitch|garden|playground)$"]${A};way["landuse"~"^(grass|recreation_ground|forest|meadow)$"]${A};way["natural"~"^(water|wood)$"]${A};way["amenity"="parking"]${A};);out geom qt;`;
+const query = A => `[out:json][timeout:30];(way["building"]${A};way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian)$"]${A};way["leisure"~"^(park|pitch|garden|playground)$"]${A};way["landuse"~"^(grass|recreation_ground|forest|meadow)$"]${A};way["natural"~"^(water|wood)$"]${A};way["amenity"="parking"]${A};);out geom qt;`;
+async function overpass(q, lat0, lon0) {
   let last = null;
   for (const url of OVERPASS) {
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!r.ok) { last = new Error('The map server is busy (' + r.status + '). Try again in a minute.'); continue; }
       const d = await r.json();
-      return compact(d.elements || [], lat, lon);
+      return compact(d.elements || [], lat0, lon0);
     } catch (e) { last = e; }
   }
   throw last || new Error('Could not reach the map server.');
+}
+export const fetchTown = (lat, lon, radius = RADIUS) => overpass(query(`(around:${radius},${lat},${lon})`), lat, lon);
+
+/* ---------- more map as you fly: square tiles beyond the first circle ---------- */
+export const TILE = 400;
+const KX = lat => Math.cos(lat * Math.PI / 180) * 111320, KZ = 110574;
+// the tiles a point at (x, z) will soon need, nearest first, that are neither loaded, loading nor inside the first circle
+export function tilesNeeded(T, x, z, reach = 420) {
+  // well inside the first circle there is nothing to fetch yet
+  if (Math.hypot(x - T.center[0], z - T.center[1]) < T.radius - reach * 0.6) return [];
+  const out = [], i0 = Math.floor((x - reach) / TILE), i1 = Math.floor((x + reach) / TILE), j0 = Math.floor((z - reach) / TILE), j1 = Math.floor((z + reach) / TILE);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const key = i + ',' + j; if (T.tiles.has(key)) continue;
+    const cx = (i + 0.5) * TILE, cz = (j + 0.5) * TILE;
+    if (Math.hypot(cx - x, cz - z) > reach + TILE * 0.71) continue;
+    // a tile whose corners all sit inside the first circle came with the town
+    const corners = [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, c]) => Math.hypot(a * TILE - T.center[0], c * TILE - T.center[1]));
+    if (Math.max(...corners) < T.radius - 10) { T.tiles.set(key, 'done'); continue; }
+    out.push({ key, i, j, d: Math.hypot(cx - x, cz - z) });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+export function fetchTile(T, i, j) {
+  const kx = KX(T.lat), [sx, sz] = T.shift;
+  const w = T.lon + (i * TILE + sx) / kx, e = T.lon + ((i + 1) * TILE + sx) / kx;
+  const n = T.lat - (j * TILE + sz) / KZ, s2 = T.lat - ((j + 1) * TILE + sz) / KZ;
+  return overpass(query(`(${s2.toFixed(6)},${w.toFixed(6)},${n.toFixed(6)},${e.toFixed(6)})`), T.lat, T.lon);
 }
 
 // Keep only what the game uses, already in meters, so it is small enough to remember in the browser.
@@ -40,7 +66,7 @@ export function compact(elements, lat0, lon0) {
     const tags = {}; for (const k of KEEP) if (e.tags && e.tags[k] != null) tags[k] = e.tags[k];
     // x = east, z = south (so that +z is to your right when you face east, the way you throw)
     const pts = e.geometry.map(p => [Math.round((p.lon - lon0) * kx * 10) / 10, Math.round(-(p.lat - lat0) * kz * 10) / 10]);
-    out.push({ tags, pts });
+    out.push({ id: e.id, tags, pts });
   }
   return { lat: lat0, lon: lon0, ways: out };
 }
@@ -63,13 +89,38 @@ export function inPoly(x, z, p) {
 }
 
 // Turn the compact map into buildings with heights, streets with widths, open areas, and a collision grid.
-// clear: keep the launch spot itself free of buildings.
+// clear: keep the launch spot itself free of anything taller than the launch.
 export function shapeTown(map, { clear = 14 } = {}) {
-  const T = { lat: map.lat, lon: map.lon, buildings: [], roads: [], areas: [], grid: new Map(), cell: 25, radius: RADIUS, maxH: 0 };
-  for (const w of map.ways) {
-    const t = w.tags, closed = w.pts.length > 3 && w.pts[0][0] === w.pts.at(-1)[0] && w.pts[0][1] === w.pts.at(-1)[1];
+  const T = { lat: map.lat, lon: map.lon, buildings: [], roads: [], areas: [], grid: new Map(), cell: 25, radius: RADIUS, maxH: 0, seen: new Set(), shift: [0, 0], center: [0, 0], launchH: 0, tiles: new Map() };
+  addWays(T, map.ways, false);
+  // throw from the tallest roof near the middle of town: move everything so that roof's middle is the launch spot
+  const near = T.buildings.filter(b => Math.hypot(b.cx, b.cz) < 160 && b.area > 120 && b.minH === 0).sort((a, b) => b.h - a.h)[0];
+  if (near) {
+    const ox = near.cx, oz = near.cz;
+    for (const b of T.buildings) moveBuilding(b, ox, oz);
+    for (const r of T.roads) r.pts = r.pts.map(p => [p[0] - ox, p[1] - oz]);
+    for (const a of T.areas) a.pts = a.pts.map(p => [p[0] - ox, p[1] - oz]);
+    near.launch = true; T.launchH = near.h; T.shift = [ox, oz]; T.center = [-ox, -oz];
+  }
+  T.buildings = T.buildings.filter(b => b.launch || !b.pts.some(([x, z]) => Math.hypot(x, z) < clear) || b.h < T.launchH - 2);
+  for (const b of T.buildings) gridAdd(T, b);
+  return T;
+}
+function moveBuilding(b, ox, oz) { b.pts = b.pts.map(p => [Math.round((p[0] - ox) * 10) / 10, Math.round((p[1] - oz) * 10) / 10]); b.box = [b.box[0] - ox, b.box[1] - oz, b.box[2] - ox, b.box[3] - oz]; b.cx -= ox; b.cz -= oz; }
+function gridAdd(T, b) {
+  const [mnx, mnz, mxx, mxz] = b.box;
+  for (let i = Math.floor(mnx / T.cell); i <= Math.floor(mxx / T.cell); i++) for (let j = Math.floor(mnz / T.cell); j <= Math.floor(mxz / T.cell); j++) { const k = i + ',' + j; if (!T.grid.has(k)) T.grid.set(k, []); T.grid.get(k).push(b); }
+}
+// Add ways to the town and return just the new pieces (for drawing and for new updrafts).
+// live: a stretch loaded later, so shift it like the first part and put it in the collision grid now.
+export function addWays(T, ways, live = true) {
+  const piece = { buildings: [], roads: [], areas: [] }, [sx, sz] = live ? T.shift : [0, 0];
+  for (const w of ways) {
+    if (w.id != null) { if (T.seen.has(w.id)) continue; T.seen.add(w.id); }
+    const t = w.tags, P = live ? w.pts.map(p => [p[0] - sx, p[1] - sz]) : w.pts;
+    const closed = P.length > 3 && P[0][0] === P.at(-1)[0] && P[0][1] === P.at(-1)[1];
     if (t.building && closed) {
-      let pts = w.pts.slice(0, -1); if (pts.length < 3) continue;
+      let pts = P.slice(0, -1); if (pts.length < 3) continue;
       const area = Math.abs(polyArea(pts)); if (area < 6) continue;
       if (polyArea(pts) < 0) pts = pts.reverse(); // keep one winding
       const seed = Math.round(pts[0][0] * 7 + pts[0][1] * 13);
@@ -82,30 +133,18 @@ export function shapeTown(map, { clear = 14 } = {}) {
       let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9; for (const [x, z] of pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z); }
       b.box = [mnx, mnz, mxx, mxz]; b.cx = (mnx + mxx) / 2; b.cz = (mnz + mxz) / 2;
       b.style = h < 11 && area < 450 ? 'house' : 'block';
-      T.buildings.push(b); T.maxH = Math.max(T.maxH, h);
+      if (live && Math.hypot(b.cx, b.cz) < 30) continue; // never drop a building onto the launch spot
+      T.buildings.push(b); piece.buildings.push(b); T.maxH = Math.max(T.maxH, h);
+      if (live) gridAdd(T, b);
     } else if (t.highway) {
-      T.roads.push({ pts: w.pts, w: ROAD_W[t.highway] || 6, kind: t.highway });
+      const r = { pts: P, w: ROAD_W[t.highway] || 6, kind: t.highway }; T.roads.push(r); piece.roads.push(r);
     } else if (closed) {
       const kind = t.amenity === 'parking' ? 'parking' : t.natural === 'water' ? 'water' : (t.natural === 'wood' || t.landuse === 'forest') ? 'wood' : 'park';
-      const pts = w.pts.slice(0, -1); if (pts.length < 3) continue;
-      T.areas.push({ pts: polyArea(pts) < 0 ? pts.reverse() : pts, kind, area: Math.abs(polyArea(pts)) });
+      const pts = P.slice(0, -1); if (pts.length < 3) continue;
+      const a = { pts: polyArea(pts) < 0 ? pts.reverse() : pts, kind, area: Math.abs(polyArea(pts)) }; T.areas.push(a); piece.areas.push(a);
     }
   }
-  // throw from the tallest roof near the middle of town: move everything so that roof's middle is the launch spot
-  const near = T.buildings.filter(b => Math.hypot(b.cx, b.cz) < 160 && b.area > 120 && b.minH === 0).sort((a, b) => b.h - a.h)[0];
-  T.launchH = 0;
-  if (near) {
-    const ox = near.cx, oz = near.cz, mv = p => { p[0] = Math.round((p[0] - ox) * 10) / 10; p[1] = Math.round((p[1] - oz) * 10) / 10; };
-    for (const b of T.buildings) { if (!b._moved) { b.pts.forEach(mv); b.box = [b.box[0] - ox, b.box[1] - oz, b.box[2] - ox, b.box[3] - oz]; b.cx -= ox; b.cz -= oz; b._moved = true; } }
-    for (const r of T.roads) r.pts = r.pts.map(p => [p[0] - ox, p[1] - oz]);
-    for (const a of T.areas) a.pts = a.pts.map(p => [p[0] - ox, p[1] - oz]);
-    near.launch = true; T.launchH = near.h; T.shift = [ox, oz];
-  }
-  // keep the space around the launch spot free of anything taller than the launch itself
-  T.buildings = T.buildings.filter(b => b.launch || !b.pts.some(([x, z]) => Math.hypot(x, z) < clear) || b.h < T.launchH - 2);
-  T.buildings.forEach((b, i) => { b.id = i; const [mnx, mnz, mxx, mxz] = b.box;
-    for (let i2 = Math.floor(mnx / T.cell); i2 <= Math.floor(mxx / T.cell); i2++) for (let j = Math.floor(mnz / T.cell); j <= Math.floor(mxz / T.cell); j++) { const k = i2 + ',' + j; if (!T.grid.has(k)) T.grid.set(k, []); T.grid.get(k).push(b); } });
-  return T;
+  return piece;
 }
 function safeColor(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim()) ? c.trim() : null; }
 
@@ -122,9 +161,9 @@ export function hitBuilding(T, x, y, z) {
 }
 
 // Where the town makes rising air: over big parking lots, wide flat roofs, and sunny parks.
-export function townDrafts(T, rnd) {
+export function townDrafts(T, rnd, existing = []) {
   const out = [];
-  const add = (x, z, r, base, kind, boost) => { if (Math.hypot(x, z) < 20) return; if (out.some(d => Math.hypot(d.x - x, d.z - z) < d.r + r + 8)) return; out.push({ x, z, r, base, kind, boost }); };
+  const add = (x, z, r, base, kind, boost) => { if (Math.hypot(x, z) < 20) return; if (out.some(d => Math.hypot(d.x - x, d.z - z) < d.r + r + 8) || existing.some(d => Math.hypot(d.x - x, d.z - z) < d.r + r + 8)) return; out.push({ x, z, r, base, kind, boost }); };
   const lots = T.areas.filter(a => a.kind === 'parking' && a.area > 600).sort((a, b) => b.area - a.area);
   for (const a of lots.slice(0, 40)) { const c = centroid(a.pts); add(c[0], c[1], Math.min(16, 7 + Math.sqrt(a.area) * 0.15), 0, 'lot', 1.05); }
   const roofs = T.buildings.filter(b => b.area > 900).sort((a, b) => b.area - a.area);

@@ -1,8 +1,8 @@
 // Flight model and world for Paper Lift, in 3D. Pure logic: no drawing, no DOM, so it runs in tests.
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
-import { planeStats } from './data.js?v=1798513318';
-import { hitBuilding, townDrafts } from './town.js?v=1798513318';
+import { planeStats } from './data.js?v=1798513546';
+import { hitBuilding, townDrafts } from './town.js?v=1798513546';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
@@ -23,11 +23,7 @@ const BALLOON_COLORS = ['#ff5d73', '#ffb627', '#3ec1ff', '#7bd389', '#c78bff', '
 export function makeWorld(spot, seed = 1, town = null) {
   const w = { spot, seed, town, cells: new Map(), drafts: [], balloons: [], props: [], id: 0, added: [], removed: [] };
   const r = rng(seed * 2654435761);
-  if (town) {
-    for (const t of townDrafts(town, r)) { const d = addDraft(w, 'town', t.x, t.z, r, t.boost, t.kind); d.r = t.r; d.base = t.base; d.top += t.base * 0.9; }
-    // balloons over the streets, at rooftop height and a bit above
-    for (const rd of town.roads) { if (r() > 0.18 || rd.pts.length < 2) continue; const k = (r() * (rd.pts.length - 1)) | 0, [x0, z0] = rd.pts[k], [x1, z1] = rd.pts[k + 1]; addBalloon(w, 'town', (x0 + x1) / 2, 5 + r() * (6 + spot.h * 0.4), (z0 + z1) / 2, r); }
-  }
+  if (town) addTownPiece(w, town, r);
   // a first updraft straight ahead, so every first flight can find one
   if (!town || !w.drafts.some(d => d.x > 15 && d.x < 70 && Math.abs(d.z) < 30)) addDraft(w, 'start', 32 + r() * 10, (r() < 0.5 ? -1 : 1) * (11 + r() * 8), r, 1.1); // off to one side: steer to it
   ensureCells(w, 0, 0);
@@ -55,13 +51,12 @@ export function ensureCells(w, x, z, reach = 3) {
     const r = rng(cellSeed(w.seed, i, j)), cell = { key, i, j };
     w.cells.set(key, cell);
     const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL, dist = Math.hypot(cx, cz);
-    if (w.town && dist < w.town.radius + CELL * 0.3) continue; // the real town fills this part
-    // scenery seeds (the renderer decides what they look like)
-    const np = 2 + ((r() * 4) | 0);
-    for (let k = 0; k < np; k++) w.props.push({ id: w.id++, cell: key, x: (i + r()) * CELL, z: (j + r()) * CELL, h: r(), rot: r() * 6.28 });
+    // over a real town the map supplies the scenery and most updrafts, so made-up ones stay few and only beyond the first circle
+    if (w.town && Math.hypot(cx - w.town.center[0], cz - w.town.center[1]) < w.town.radius + CELL * 0.3) continue;
+    if (!w.town) { const np = 2 + ((r() * 4) | 0); for (let k = 0; k < np; k++) w.props.push({ id: w.id++, cell: key, x: (i + r()) * CELL, z: (j + r()) * CELL, h: r(), rot: r() * 6.28 }); }
     if (cx < -CELL * 0.5) continue; // no updrafts behind the launch spot
     // updrafts thin out the farther you get, so every flight has an end
-    const p = clamp(0.85 - dist / 1300, 0.25, 0.85) * (s.density || 1);
+    const p = clamp(0.85 - dist / 1300, 0.25, 0.85) * (s.density || 1) * (w.town ? 0.5 : 1);
     const n = r() < p ? (r() < 0.25 * (s.density || 1) ? 2 : 1) : 0;
     for (let k = 0; k < n; k++) addDraft(w, key, (i + 0.15 + r() * 0.7) * CELL, (j + 0.15 + r() * 0.7) * CELL, r);
     // a short line of balloons, to steer through
@@ -75,6 +70,12 @@ export function ensureCells(w, x, z, reach = 3) {
       for (const arr of [w.drafts, w.balloons, w.props]) for (let k = arr.length - 1; k >= 0; k--) if (arr[k].cell === key) { w.removed.push(arr[k]); arr.splice(k, 1); }
     }
   }
+}
+// Updrafts and balloons for a piece of real town: the first town, or a stretch loaded later as you fly.
+export function addTownPiece(w, piece, r = w.r || (w.r = rng(w.seed * 31 + 7))) {
+  for (const t of townDrafts(piece, r, w.drafts)) { const d = addDraft(w, 'town', t.x, t.z, r, t.boost, t.kind); d.r = t.r; d.base = t.base; d.top += t.base * 0.9; }
+  // balloons over the streets, at rooftop height and a bit above
+  for (const rd of piece.roads) { if (r() > 0.18 || rd.pts.length < 2) continue; const k = (r() * (rd.pts.length - 1)) | 0, [x0, z0] = rd.pts[k], [x1, z1] = rd.pts[k + 1]; addBalloon(w, 'town', (x0 + x1) / 2, 5 + r() * (6 + w.spot.h * 0.4), (z0 + z1) / 2, r); }
 }
 // with several planes, keep the cells around each of them
 export function ensureAround(w, planes) {

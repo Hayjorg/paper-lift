@@ -1,7 +1,7 @@
 // Real-town shaping without the network: a made-up map in the same form OpenStreetMap returns.
 // Run: node tests/town.test.mjs
-import { compact, shapeTown, hitBuilding, townDrafts } from '../js/town.js';
-import { makeWorld, makePlane, stepPlane, autopilot, ensureCells } from '../js/sim.js';
+import { compact, shapeTown, hitBuilding, townDrafts, tilesNeeded, addWays } from '../js/town.js';
+import { makeWorld, makePlane, stepPlane, autopilot, ensureCells, addTownPiece } from '../js/sim.js';
 import { SPOTS } from '../js/data.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 const lat0 = 40, lon0 = -105, kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110574;
@@ -41,4 +41,22 @@ const w2 = makeWorld(SPOTS[2], 5, T), q = makePlane(0, 'kite', { fins: 3 }, SPOT
 for (let k = 0; k < 6; k++) { const w3 = makeWorld(SPOTS[2], 11 + k, T), r = makePlane(0, 'kite', {}, SPOTS[2]), e3 = []; let tt = 0; while (r.state !== 'done' && tt < 300) { stepPlane(r, autopilot(r, w3, 1), w3, 1 / 120, [r], e3); tt += 1 / 120; if (++n % 60 === 0) ensureCells(w3, r.x, r.z); } if (r.crashed) crashes++; }
 ok(true, `autopilot over the town: ${crashes} of 6 flights hit a building`);
 ok(w2.drafts.some(d => d.cell === 'town'), 'town updrafts in the world');
-console.log(fail ? `${fail} failed` : 'town ok'); process.exit(fail ? 1 : 0);
+console.log(fail ? `${fail} failed` : 'town ok'); 
+// more map as you fly: tiles past the edge are asked for, nearest first, and a loaded stretch joins the town
+{
+  const T2 = shapeTown(map), ox2 = T2.shift[0], oz2 = T2.shift[1];
+  ok(tilesNeeded(T2, 0, 0).length === 0, 'nothing more needed at the launch spot');
+  const need = tilesNeeded(T2, 650, 0);
+  ok(need.length > 0 && need[0].d <= need.at(-1).d, 'near the edge, tiles beyond it are needed, nearest first: ' + need.length);
+  const far = []; for (let i = 0; i < 6; i++) far.push({ type: 'way', id: 900000 + i, tags: { building: 'warehouse', height: '30' }, geometry: box(950 + i * 40, -10, 25, 25) });
+  far.push({ type: 'way', id: 900100, tags: { amenity: 'parking' }, geometry: box(1000, 60, 60, 40) });
+  far.push({ type: 'way', id: 900200, tags: { highway: 'primary' }, geometry: [ll(900, 120), ll(1300, 120)] });
+  const w3 = makeWorld(SPOTS[0], 4, T2), n0 = w3.drafts.length;
+  const piece = addWays(T2, compact(far, lat0, lon0).ways);
+  ok(piece.buildings.length === 6 && piece.roads.length === 1 && piece.areas.length === 1, 'a new stretch adds its buildings, street and lot');
+  ok(addWays(T2, compact(far, lat0, lon0).ways).buildings.length === 0, 'the same stretch twice adds nothing');
+  ok(hitBuilding(T2, 962 - ox2, 10, 2 - oz2) && hitBuilding(T2, 962 - ox2, 10, 2 - oz2).kind === 'warehouse', 'you can crash into the new buildings');
+  addTownPiece(w3, piece);
+  ok(w3.drafts.length > n0, 'the new stretch brings updrafts too');
+}
+process.exit(fail ? 1 : 0);
