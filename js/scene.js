@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798517367';
-import { PLAYER_COLORS } from './data.js?v=1798517367';
-import { inPoly, hitBuilding } from './town.js?v=1798517367';
+import * as THREE from '../vendor/three.module.min.js?v=1798517999';
+import { PLAYER_COLORS } from './data.js?v=1798517999';
+import { inPoly, hitBuilding } from './town.js?v=1798517999';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -170,7 +170,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const street = kind === 'street', rail = kind === 'rail';
     g.fillStyle = street ? 'rgba(38,44,54,.86)' : rail ? 'rgba(90,74,60,.88)' : 'rgba(255,255,255,.92)';
     const r = c.height / 2; g.beginPath(); g.moveTo(r, 0); g.lineTo(c.width - r, 0); g.arc(c.width - r, r, r, -Math.PI / 2, Math.PI / 2); g.lineTo(r, c.height); g.arc(r, r, r, Math.PI / 2, Math.PI * 1.5); g.fill();
-    if (!street && !rail) { g.fillStyle = { park: '#4f9a45', water: '#3d8fd6', school: '#c0603f', church: '#7a5ea8', shop: '#e0893a', campus: '#c0603f' }[kind] || '#5b6b7d'; g.beginPath(); g.arc(28, r, 9, 0, 7); g.fill(); }
+    if (!street && !rail) { g.fillStyle = { park: '#4f9a45', water: '#3d8fd6', school: '#c0603f', church: '#7a5ea8', shop: '#e0893a', campus: '#c0603f', place: '#ff6b5e' }[kind] || '#5b6b7d'; g.beginPath(); g.arc(28, r, 9, 0, 7); g.fill(); }
     g.font = `600 ${fs}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.fillStyle = street || rail ? '#ffffff' : '#25303b';
     g.fillText(text, street || rail ? 28 : 44, r + 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
@@ -438,7 +438,9 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const g = planeGeo.clone(); g.userData.own = true; const cols = new Float32Array(g.attributes.position.count * 3);
     const tags = g.userData.tags; for (let i = 0; i < tags.length; i++) { const c = tags[i] === 2 ? col : tags[i] === 1 ? fold : paper; cols.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true, roughness: 0.88, metalness: 0 }));
+    // the folds drawn as fine creases
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 1), new THREE.LineBasicMaterial({ color: fold.clone().multiplyScalar(0.72), transparent: true, opacity: 0.8 })));
     mesh.scale.setScalar(1.35); const root = new THREE.Group(); root.add(mesh); root.rotation.order = 'YZX'; scene.add(root);
     const shadow = new THREE.Mesh(geo.disc, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.25, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
     const N = 90, tp = new Float32Array(N * 3), tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setDrawRange(0, 0);
@@ -540,7 +542,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       }
       o.marker.position.set(p.x, p.y + 2.2, p.z); o.marker.visible = planes.length > 1;
       if (p.big && !o.big) { o.big = makeAirliner(PLAYER_COLORS[p.seat % 4]); o.root.add(o.big); }
-      o.mesh.visible = !p.big; if (o.big) { o.big.visible = !!p.big; if (p.big) for (const f of o.big.userData.fans) f.rotation.x += dt * 30; }
+      o.mesh.visible = !p.big; if (o.big) { o.big.visible = !!p.big; if (p.big) { for (const f of o.big.userData.fans) f.rotation.x += dt * 30; o.big.userData.strobe.visible = (t % 1.4) < 0.08; o.big.userData.beacon.visible = (t % 1.1) < 0.5; } }
       o.prop.visible = !!p.hasProp && !p.big; if (p.hasProp) { o.blades.rotation.x = p.propSpin || 0; o.blur.material.opacity = p.propOn ? 0.35 : 0; }
     }
     // updraft columns: chevrons and bits rise at the column's own speed; the one you ride glows
@@ -621,38 +623,43 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   for (let i = 0; i < 900; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 850, y = Math.abs(u); sp3.push(Math.sqrt(1 - y * y) * Math.cos(a) * r, y * r, Math.sqrt(1 - y * y) * Math.sin(a) * r); }
   starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp3, 3));
   const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); stars.visible = false; stars.renderOrder = -9; scene.add(stars);
+  // where a tile's top-left corner sits around the current anchor
   function placeTile(o, an) {
     const b = o.b, kx = Math.cos(an.lat * Math.PI / 180) * 111320, kz = 110574;
-    const x0 = (b.w - an.lon) * kx, x1 = (b.e - an.lon) * kx, z0 = -(b.n - an.lat) * kz, z1 = -(b.s - an.lat) * kz;
-    o.mesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); o.mesh.scale.set(x1 - x0, 1, z1 - z0);
+    o.g.position.set((b.w - an.lon) * kx, o.near ? 0 : -1.5, -(b.n - an.lat) * kz);
   }
-  // the map dims at night and under storm clouds, with a touch of blue in the dark
-  const tintTile = m => { m.color.setScalar((1 - night * 0.5) * (1 - wxCloud * 0.32)); m.color.b = Math.min(1, m.color.b + night * 0.12); };
-  const tileGeo = new THREE.PlaneGeometry(1, 1); tileGeo.rotateX(-Math.PI / 2);
+  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  for (const m of [groundMat, roadMat, bldMat]) m.userData.shared = true;
+  const up = n => { const a = new Float32Array(n * 3); for (let i = 1; i < a.length; i += 3) a[i] = 1; return a; };
   function journeyStart() {
     jOn = true; ground.visible = false; rings.visible = false; bestRing.visible = false; bestFlag.visible = false;
     scene.fog.near = 3000; scene.fog.far = 17000; cloudR = 5000;
     for (const cl of clouds) { const s = 260 + Math.random() * 420; cl.scale.set(s, s * 0.45, 1); cl.position.set((Math.random() - 0.5) * 10000, 350 + Math.random() * 1300, (Math.random() - 0.5) * 10000); }
-    for (const c of cams) if (c) { c.cam.far = 26000; c.cam.near = 0.8; c.cam.updateProjectionMatrix(); }
+    for (const c of cams) if (c) { c.cam.far = 26000; c.cam.near = 1.5; c.cam.updateProjectionMatrix(); }
     skyGeo.scale(20, 20, 20); stars.scale.setScalar(20);
   }
   function journeyStop() {
     if (!jOn) return; jOn = false; ground.visible = true; rings.visible = true; cloudR = 700;
-    for (const [, o] of jTiles) { scene.remove(o.mesh); o.mesh.material.map && o.mesh.material.map.dispose(); o.mesh.material.dispose(); } jTiles.clear();
+    for (const [k] of jTiles) dropTile(k); jTiles.clear();
     for (const cl of clouds) { const s = 60 + Math.random() * 80; cl.scale.set(s, s * 0.5, 1); cl.position.set((Math.random() - 0.3) * 1400, 70 + Math.random() * 120, (Math.random() - 0.5) * 1400); }
     for (const c of cams) if (c) { c.cam.far = 1600; c.cam.near = 0.3; c.cam.updateProjectionMatrix(); c.jpsi = null; }
     skyGeo.scale(0.05, 0.05, 0.05); stars.scale.setScalar(1); stars.visible = false; setWeather(0, 0, 0); rain.visible = false; setDaylight(1); for (const b of birds) scene.remove(b.g); birds.length = 0;
   }
-  // a map tile laid on the ground; done() when its picture arrives (or fails)
-  function journeyTile(t, an, done) {
-    const m = new THREE.MeshBasicMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    tintTile(m);
-    const mesh = new THREE.Mesh(tileGeo, m); mesh.position.y = 0; mesh.visible = false;
-    const o = { mesh, b: t.b }; placeTile(o, an); jTiles.set(t.key, o); scene.add(mesh);
-    loader.load(`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`, tex => { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; if (jTiles.get(t.key) !== o) { tex.dispose(); return done(); } m.map = tex; m.needsUpdate = true; mesh.visible = true; done(); }, undefined, () => { jTiles.delete(t.key); scene.remove(mesh); m.dispose(); done(true); });
+  // a vector map tile: flat land and water, road ribbons, and buildings at their real heights
+  function journeyVTile(t, an, d, near) {
+    if (jTiles.has(t.key)) return;
+    const g = new THREE.Group();
+    const mk = (pos, col, nor, mat, ro) => { if (!pos.length) return; const geom = new THREE.BufferGeometry(); geom.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geom.setAttribute('color', new THREE.BufferAttribute(col, 3)); geom.setAttribute('normal', new THREE.BufferAttribute(nor || up(pos.length / 3), 3)); geom.userData.own = true; const m = new THREE.Mesh(geom, mat); m.renderOrder = ro; g.add(m); };
+    mk(d.g, d.gc, null, groundMat, 0); mk(d.r, d.rc, null, roadMat, 1); mk(d.b, d.bn ? d.bc : null, d.bn, bldMat, 2);
+    for (const L of d.labels || []) { const sp = labelSprite(L.name, 'place'); const k = labels.indexOf(sp); if (k >= 0) labels.splice(k, 1); sp.position.set(L.x, L.cls === 'city' ? 260 : 170, L.z); sp.scale.multiplyScalar(L.cls === 'city' ? 1.3 : 1); g.add(sp); }
+    const o = { g, b: t.b, near }; placeTile(o, an); jTiles.set(t.key, o); scene.add(g);
   }
-  function journeyDropFar(an, x, z, reach) {
-    for (const [k, o] of jTiles) { const p = o.mesh.position, half = Math.max(o.mesh.scale.x, o.mesh.scale.y) / 2; if (Math.hypot(p.x - x, p.z - z) - half > reach) { scene.remove(o.mesh); o.mesh.material.map && o.mesh.material.map.dispose(); o.mesh.material.dispose(); jTiles.delete(k); } }
+  function dropTile(k) { const o = jTiles.get(k); if (!o) return; scene.remove(o.g); o.g.traverse(m => { if (m.geometry && m.geometry.userData.own) m.geometry.dispose(); if (m.isSprite) { m.material.map && m.material.map.dispose(); m.material.dispose(); } }); jTiles.delete(k); }
+  // let go of tiles far behind; near ones (with buildings) go sooner
+  function journeyDropFar(an, x, z, reach, nearReach) {
+    for (const [k, o] of jTiles) { const p = o.g.position, kx = Math.cos(an.lat * Math.PI / 180) * 111320, w = (o.b.e - o.b.w) * kx, h = (o.b.n - o.b.s) * 110574; if (Math.hypot(p.x + w / 2 - x, p.z + h / 2 - z) - Math.max(w, h) / 2 > (o.near ? nearReach : reach)) dropTile(k); }
   }
   function journeyAnchor(an, dx, dz) {
     for (const [, o] of jTiles) placeTile(o, an);
@@ -681,7 +688,6 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     scene.fog.color.copy(mix('fog')); baseHemi = (0.35 + 1.25 * f) * (1 - 0.3 * wxCloud); baseSun = (0.15 + 1.45 * f) * (1 - 0.75 * wxCloud); hemi.intensity = baseHemi; sun.intensity = baseSun;
     if (jOn) { scene.fog.near = 3000 - 2000 * wxCloud; scene.fog.far = 17000 - 10000 * wxCloud; }
     sunSprite.material.opacity = f * (1 - wxCloud); stars.visible = jOn && f < 0.6; stars.material.opacity = Math.max(0, 0.9 - f * 1.5);
-    for (const [, o] of jTiles) tintTile(o.mesh.material);
     for (const cl of clouds) { cl.material.color.setRGB(0.25 + 0.75 * f, 0.27 + 0.73 * f, 0.35 + 0.65 * f).lerp(new THREE.Color('#ffc6a8'), dusk * 0.5 * (1 - wxCloud)).multiplyScalar(1 - 0.45 * wxCloud); cl.material.opacity = 0.9 + 0.1 * wxCloud; }
   }
   // weather: grey skies, rain streaks around the camera, lightning
@@ -727,7 +733,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       if (b.t > 40 || Math.hypot(b.g.position.x - lead.x, b.g.position.z - lead.z) > 3000) { scene.remove(b.g); birds.splice(i, 1); }
     }
   }
-  return { setWeather, lightning, journeyStart, journeyStop, journeyTile, journeyDropFar, journeyAnchor, journeyHas: k => jTiles.has(k), journeyFrame, setDaylight, dropTown, addTown,
+  return { setWeather, lightning, journeyStart, journeyStop, journeyVTile, journeyDropFar, journeyAnchor, journeyHas: k => jTiles.has(k), journeyFrame, setDaylight, dropTown, addTown,
     renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, popFx, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
@@ -757,11 +763,15 @@ function prism() {
 }
 // A folded paper plane, nose along +x, about 2 m long and 1.5 m across. tags: 0 paper, 1 fold, 2 player color.
 function paperPlaneGeometry() {
-  const N = [1.0, 0.02, 0], TL = [-1.0, 0.12, -0.78], TR = [-1.0, 0.12, 0.78], TC = [-0.95, 0, 0], KB = [-0.95, -0.3, 0], ML = [-0.2, 0.06, -0.34], MR = [-0.2, 0.06, 0.34];
-  const tris = [
-    [N, ML, TC, 0], [ML, TL, TC, 2], [N, TC, MR, 0], [MR, TC, TR, 2], // wings, tips in the player color
-    [N, TC, KB, 1], // keel
-  ];
+  // a folded dart: a center keel, two flat inner folds and two wings with a little dihedral,
+  // the back of each wing tip in the player's color
+  const N = [1.05, 0.0, 0], S = [-0.95, 0.0, 0];
+  const tris = [];
+  for (const sd of [-1, 1]) {
+    const C = [-0.95, 0.035, 0.26 * sd], TL = [-1.0, 0.19, 0.84 * sd], K = [-0.95, -0.34, 0.03 * sd], K2 = [0.45, -0.07, 0.012 * sd];
+    const lerp = (a, b, f) => a.map((v, k) => v + (b[k] - v) * f), E = lerp(N, TL, 0.62), F = lerp(C, TL, 0.5);
+    tris.push([N, C, S, 0], [N, F, C, 0], [N, E, F, 0], [E, TL, F, 2], [N, S, K, 1], [N, K, K2, 1]);
+  }
   const pos = [], tags = [];
   for (const [a, b, c, tg] of tris) { pos.push(...a, ...b, ...c); tags.push(tg, tg, tg); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
@@ -779,24 +789,44 @@ function disposeGroup(o) {
     mt.dispose();
   });
 }
-// A big plane for long trips: a friendly, chunky airliner shape in white with the player's color on the tail.
+// A big plane for long trips: a smooth white airliner with swept wings, engines, a row of windows,
+// a stripe and tail in the player's color, and navigation lights that blink.
 function makeAirliner(color) {
-  const g = new THREE.Group(), white = new THREE.MeshLambertMaterial({ color: '#f4f5f7' }), tint = new THREE.MeshLambertMaterial({ color }), grey = new THREE.MeshLambertMaterial({ color: '#8d949c' }), glass = new THREE.MeshLambertMaterial({ color: '#2d3d55' });
-  const add = (geom, m, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geom, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(rx, ry, rz); g.add(o); return o; };
-  const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 18), cone = new THREE.ConeGeometry(0.5, 1, 18), box = new THREE.BoxGeometry(1, 1, 1);
-  add(cyl, white, 0, 0, 0, 1.3, 9, 1.3, 0, 0, Math.PI / 2);            // body
-  add(cone, white, 5.1, 0, 0, 1.3, 1.4, 1.3, 0, 0, -Math.PI / 2);      // nose
-  add(cone, white, -5.4, 0.15, 0, 1.3, 2, 1.0, 0, 0, Math.PI / 2);     // tail cone
-  add(box, glass, 5.0, 0.3, 0, 0.6, 0.22, 0.9);                         // cockpit windows
-  add(box, tint, 0.3, -0.05, 0, 8.6, 0.1, 1.36);                         // a stripe down the side
-  for (let i = -3; i <= 3; i++) for (const s of [1, -1]) add(box, glass, i * 1.1 + 0.3, 0.28, s * 0.64, 0.28, 0.22, 0.05);
-  for (const s of [1, -1]) {
-    add(box, white, -0.2, -0.25, s * 3.4, 2.0, 0.16, 5.6, 0, s * 0.42, 0);  // wings, swept back
-    add(box, white, -5.0, 0.4, s * 1.2, 1.0, 0.1, 2.2, 0, s * 0.4, 0);       // tailplane
-    const eng = add(cyl, grey, 0.6, -0.75, s * 2.6, 0.75, 1.7, 0.75, 0, 0, Math.PI / 2);
-    const fan = new THREE.Mesh(new THREE.CircleGeometry(0.34, 12), new THREE.MeshLambertMaterial({ color: '#3b4048', side: THREE.DoubleSide })); fan.position.set(1.47, -0.75, s * 2.6); fan.rotation.y = Math.PI / 2; g.add(fan);
-    (g.userData.fans = g.userData.fans || []).push(fan);
+  const g = new THREE.Group(), tint = new THREE.Color(color), white = new THREE.Color('#f5f6f8'), belly = new THREE.Color('#c4c9d0');
+  const body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
+  const paint = new THREE.MeshStandardMaterial({ color: '#eef0f3', roughness: 0.45, metalness: 0.12 }), tailM = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.1 });
+  const grey = new THREE.MeshStandardMaterial({ color: '#9aa1a9', roughness: 0.35, metalness: 0.5 }), dark = new THREE.MeshStandardMaterial({ color: '#23272e', roughness: 0.3, metalness: 0.4 });
+  // body: a lathe from tail to nose, turned to lie along x, painted white with a grey belly and a colored stripe
+  const prof = [[0.05, -5.9], [0.22, -5.6], [0.45, -4.6], [0.62, -3.6], [0.68, -2.6], [0.7, 0], [0.7, 3.2], [0.66, 4.2], [0.56, 4.9], [0.38, 5.4], [0.16, 5.75], [0.0, 5.85]];
+  const lg = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 40); lg.rotateZ(-Math.PI / 2);
+  const pa = lg.attributes.position, cols = new Float32Array(pa.count * 3);
+  for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), r = Math.hypot(y, pa.getZ(i)) || 1, k = y / r; const c = k < -0.45 ? belly : k > -0.12 && k < 0.04 && x < 4.6 ? tint : white; cols.set([c.r, c.g, c.b], i * 3); }
+  lg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); lg.computeVertexNormals(); g.add(new THREE.Mesh(lg, body));
+  // a swept, tapered flat surface: root chord at the body, tip chord out at span
+  const surface = (rootX0, rootX1, tipX0, tipX1, span, th, m) => {
+    const sh = new THREE.Shape(); sh.moveTo(rootX0, 0); sh.lineTo(tipX0, span); sh.lineTo(tipX1, span); sh.lineTo(rootX1, 0); sh.closePath();
+    const eg = new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: true, bevelThickness: th * 0.4, bevelSize: th * 0.4, bevelSegments: 1 }); eg.translate(0, 0, -th / 2); return new THREE.Mesh(eg, m);
+  };
+  for (const sd of [1, -1]) {
+    const w = surface(1.1, -1.5, -1.9, -2.8, 5.6, 0.12, paint); w.rotation.x = sd * Math.PI / 2 + sd * -0.07; w.position.set(0, -0.32, 0.25 * sd); g.add(w);
+    const wl = surface(0.1, -0.5, -0.5, -0.8, 0.7, 0.05, tailM); wl.position.set(-2.5, -0.1, 5.75 * sd); g.add(wl); // winglets
+    const hs = surface(-3.9, -5.2, -5.3, -5.8, 2.3, 0.06, paint); hs.rotation.x = sd * Math.PI / 2 - sd * 0.05; hs.position.set(0, 0.15, 0.1 * sd); g.add(hs);
+    // engine under each wing: nacelle, intake ring, fan, pylon
+    const ez = 2.15 * sd, nac = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 1.9, 24), grey); nac.rotation.z = Math.PI / 2; nac.position.set(0.35, -0.82, ez); g.add(nac);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.05, 8, 24), paint); ring.rotation.y = Math.PI / 2; ring.position.set(1.3, -0.82, ez); g.add(ring);
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(0.3, 20), dark); fan.rotation.y = Math.PI / 2; fan.position.set(1.22, -0.82, ez); g.add(fan); (g.userData.fans = g.userData.fans || []).push(fan);
+    const py = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.36, 0.08), paint); py.position.set(0.2, -0.55, ez); g.add(py);
+    // navigation light on the wing tip: red on the left, green on the right
+    const nl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: sd < 0 ? '#ff3b30' : '#34e36b' })); nl.position.set(-2.55, -0.08, 5.65 * sd); g.add(nl);
   }
-  add(box, tint, -5.0, 1.5, 0, 1.6, 2.3, 0.14, 0, 0, -0.35);            // tail fin in the player's color
+  const fin = surface(-3.3, -5.0, -5.4, -6.1, 2.4, 0.08, tailM); fin.position.set(0, 0.45, 0); g.add(fin);
+  // windows down each side, and the cockpit
+  const wg = new THREE.BoxGeometry(0.16, 0.13, 0.04), win = new THREE.InstancedMesh(wg, dark, 44), m4 = new THREE.Matrix4(); let n = 0;
+  for (let k = 0; k < 22; k++) for (const sd of [1, -1]) { m4.makeTranslation(3.0 - k * 0.3, 0.2, sd * 0.685); win.setMatrixAt(n++, m4); }
+  g.add(win);
+  for (const sd of [1, -1]) { const cw = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.05), dark); cw.position.set(4.95, 0.28, sd * 0.33); cw.rotation.y = -sd * 0.6; g.add(cw); }
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' })); strobe.position.set(-5.95, 0.15, 0); g.add(strobe); g.userData.strobe = strobe;
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff4436' })); beacon.position.set(0, -0.72, 0); g.add(beacon); g.userData.beacon = beacon;
+  g.scale.setScalar(1.1);
   return g;
 }

@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517367';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517367';
-import { createScene } from './scene.js?v=1798517367';
-import { drawPlaneShape } from './draw2d.js?v=1798517367';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517367';
-import { load, save } from './save.js?v=1798517367';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798517367';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517367';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517367';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517999';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517999';
+import { createScene } from './scene.js?v=1798517999';
+import { drawPlaneShape } from './draw2d.js?v=1798517999';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517999';
+import { load, save } from './save.js?v=1798517999';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798517999';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798517999';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517999';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -253,8 +253,59 @@ function demoTick(dt) {
   if (((demo.t * 120) | 0) % 60 === 0) ensureAround(demo.w, [demo.p]);
 }
 /* ---------- road trips ---------- */
-const TRIP_ZOOM = 12, TRIP_REACH = 15000;
-let tilesBusy = 0, tripT = 0, tripSave = 0;
+// The ground on a trip is OpenFreeMap vector tiles (OpenMapTiles schema, OpenStreetMap data): free, no key,
+// no request limits. Far tiles give land, water and big roads; close tiles add every street and the buildings.
+const FAR_Z = 12, FAR_REACH = 16000, NEAR_Z = 14, NEAR_REACH = 2800;
+let tripT = 0, tripSave = 0, vtUrl = null, vtWorker = null, vtSeq = 0, vtBusy = 0;
+const vtPend = new Map(), vtWant = new Set();
+async function vtTemplate() {
+  if (vtUrl) return vtUrl;
+  const r = await fetch('https://tiles.openfreemap.org/planet'); const j = await r.json();
+  if (!j || !Array.isArray(j.tiles) || !/^https:\/\/tiles\.openfreemap\.org\//.test(j.tiles[0])) throw new Error('map tiles unavailable');
+  return (vtUrl = j.tiles[0]);
+}
+function vtWorkerGet() {
+  if (vtWorker) return vtWorker;
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798517999', import.meta.url), { type: 'module' });
+  vtWorker.onmessage = e => {
+    const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
+    if (d.error || G.journey !== P.J) return;
+    V.journeyVTile(P.t, P.J.anchor, d, P.near);
+  };
+  return vtWorker;
+}
+function vtLoad(J, t, near) {
+  vtWant.add(t.key); vtBusy++;
+  vtTemplate().then(u => fetch(u.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y))).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))
+    .then(buf => {
+      vtBusy--; if (G.journey !== J) { vtWant.delete(t.key); return; }
+      const b = t.b, lat = (b.n + b.s) / 2, Wm = (b.e - b.w) * KX(lat), Hm = (b.n - b.s) * KZ;
+      // keep the start town's own buildings: no map buildings on top of them
+      const skip = null;
+      const id = ++vtSeq; vtPend.set(id, { t, J, near }); vtWorkerGet().postMessage({ id, buf, Wm, Hm, near, skip }, [buf]);
+    })
+    .catch(() => { vtBusy--; setTimeout(() => vtWant.delete(t.key), 15000); });
+}
+function vtFeed(J, lead) {
+  const ax = lead.x + Math.cos(lead.psi) * 900, az = lead.z + Math.sin(lead.psi) * 900;
+  const near = tilesAround(J.anchor, ax, az, NEAR_REACH, NEAR_Z), far = tilesAround(J.anchor, lead.x + Math.cos(lead.psi) * 4000, lead.z + Math.sin(lead.psi) * 4000, FAR_REACH, FAR_Z);
+  for (const [list, isNear] of [[near, true], [far, false]]) for (const t of list) {
+    if (vtBusy >= 4 || vtPend.size > 8) return;
+    if (V.journeyHas(t.key) || vtWant.has(t.key)) continue;
+    // near the start the town's own streets and buildings are already there
+    if (isNear && !J.moved) { const [x0, z0] = toLocal(J.anchor, t.b.n, t.b.w), [x1, z1] = toLocal(J.anchor, t.b.s, t.b.e); if (Math.hypot(Math.max(x0, Math.min(0, x1)), Math.max(z0, Math.min(0, z1))) < 950) continue; }
+    vtLoad(J, t, isNear);
+  }
+}
+// one driving route per trip from the FOSSGIS routing server (light use, one request)
+async function fetchRoute(a, b) {
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${a.lon.toFixed(5)},${a.lat.toFixed(5)};${b.lon.toFixed(5)},${b.lat.toFixed(5)}?overview=full&geometries=geojson`, { signal: ctl.signal });
+    const j = await r.json(); const c = j && j.routes && j.routes[0] && j.routes[0].geometry && j.routes[0].geometry.coordinates;
+    return Array.isArray(c) && c.length > 1 ? prepRoute(c) : null;
+  } catch (e) { return null; } finally { clearTimeout(tm); }
+}
 async function startTrip(resume = false) {
   unlock();
   const st = $('tripState');
@@ -266,22 +317,25 @@ async function startTrip(resume = false) {
   } catch (e) { st.textContent = e.message || "Couldn't find that place."; return; }
   const origin = { lat: town.lat - town.shift[1] / KZ, lon: town.lon + town.shift[0] / KX(town.lat) };
   const big = $('tripPlane').value === 'big', hours = +$('tripHours').value || 3;
-  const start = from || origin, total = distance(start, dest);
+  const start = from || origin;
+  st.textContent = 'Finding the highways…';
+  const route = await fetchRoute(start, dest), total = route ? route.length : distance(start, dest);
   startFlight(true);
   const wxPick = $('tripWx').value;
-  const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 180), arrived: false, circle: big ? 2200 : 700, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
+  const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, route, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 60), arrived: false, circle: big ? 2200 : 450, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
   // keep the screen awake for a long trip, where the browser allows it
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { J.lock = l; }).catch(() => {}); } catch (e) {}
   G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
   if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
   V.journeyStart();
-  const [ax, az] = aimPoint(J.anchor, J.anchor, dest);
+  const a0 = route ? routeAim(route, J.anchor, 400) : null, [ax, az] = a0 ? toLocal(J.anchor, a0.lat, a0.lon) : aimPoint(J.anchor, J.anchor, dest);
   for (const p of G.planes) { p.state = 'fly'; p.big = big; p.journey = true; p.hasProp = !big; p.v = 14; p.psi = Math.atan2(az, ax); p.th = 0.15; if (from) p.y = J.alt; }
   G.mode = 'fly'; $('hint').innerHTML = `<b>Road trip to ${esc(dest.name)}.</b> Sit back. Steer or climb any time; let go and it heads back on course. Pause and pick Menu to stop; Continue trip picks up where you left off.`; $('hint').hidden = false; setTimeout(() => { if (G.journey === J) $('hint').hidden = true; }, 12000);
-  st.textContent = `${Math.round(total / 1000).toLocaleString()} km to ${dest.name}.`;
+  st.textContent = route ? `${Math.round(total / 1000).toLocaleString()} km of road to ${dest.name}.` : `${Math.round(total / 1000).toLocaleString()} km to ${dest.name}, as the crow flies (the highway route didn't load).`;
+  $('osm').innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · route FOSSGIS OSRM · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">fix the map</a>'; $('osm').hidden = false;
 }
 function stopTrip() {
-  const J = G.journey; if (!J) return; G.journey = null; try { J.lock && J.lock.release(); } catch (e) {} V.journeyStop(); town = J.startTown; V.spotKey = '';
+  const J = G.journey; if (!J) return; G.journey = null; vtPend.clear(); vtWant.clear(); $('osm').innerHTML = 'Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'; try { J.lock && J.lock.release(); } catch (e) {} V.journeyStop(); town = J.startTown; V.spotKey = '';
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function journeyTick(dt) {
@@ -289,7 +343,9 @@ function journeyTick(dt) {
   if (!J.arrived) for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
   else for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
   tripT += dt; if (tripT < 0.5) return; tripT = 0;
-  const here = toLatLon(J.anchor, lead.x, lead.z), left = distance(here, J.dest);
+  const here = toLatLon(J.anchor, lead.x, lead.z);
+  const aim = J.route && !J.arrived ? routeAim(J.route, here, Math.max(300, Math.min(1500, J.speed * 5))) : null;
+  const left = aim ? aim.left : distance(here, J.dest);
   J.left = left; J.here = here;
   // a slow day: an hour of sky every five minutes, starting from the time on your clock
   J.clock = (J.clock + 0.5 * 12 / 3600) % 24;
@@ -312,27 +368,17 @@ function journeyTick(dt) {
     V.journeyAnchor(J.anchor, dx, dz);
     if (!J.moved) { J.moved = true; V.dropTown(); G.world.town = null; }
   }
-  if (!J.arrived) { const [ax, az] = aimPoint(J.anchor, here, J.dest); J.tx = ax; J.tz = az; }
+  if (!J.arrived) { const [ax, az] = aim ? toLocal(J.anchor, aim.lat, aim.lon) : aimPoint(J.anchor, here, J.dest); J.tx = ax; J.tz = az; }
   // the map under you: nearest tiles first, a few at a time, and the ones far behind let go
-  const need = tilesAround(J.anchor, lead.x + Math.cos(lead.psi) * 3000, lead.z + Math.sin(lead.psi) * 3000, TRIP_REACH, TRIP_ZOOM);
-  for (const t of need) { if (tilesBusy >= 3) break; if (V.journeyHas(t.key)) continue; tilesBusy++; V.journeyTile(t, J.anchor, () => { tilesBusy--; }); }
-  V.journeyDropFar(J.anchor, lead.x, lead.z, TRIP_REACH + 9000);
+  vtFeed(J, lead);
+  V.journeyDropFar(J.anchor, lead.x, lead.z, FAR_REACH + 8000, NEAR_REACH + 2500);
   // arriving: slow down, circle the town and raise its real buildings
-  if (!J.arrived && left < (J.big ? 4000 : 1500)) arrive(J);
+  if (!J.arrived && left < (J.big ? 4000 : 900)) arrive(J);
   tripSave += 0.5; if (tripSave > 20 && !J.arrived) { tripSave = 0; S.trip = { dest: J.dest, here, alt: J.alt, hours: J.hours, big: J.big }; save(S); }
 }
-async function arrive(J) {
+function arrive(J) {
   J.arrived = true; say(0, `Welcome to ${J.dest.name.split(',')[0]}!`, true); sfx.best(); S.trip = null; save(S);
-  const [cx, cz] = toLocal(J.anchor, J.dest.lat, J.dest.lon); J.tx = cx; J.tz = cz;
-  try {
-    let map = loadCached(J.dest); if (!map) { map = await fetchTown(J.dest.lat, J.dest.lon); try { localStorage.setItem(cacheKey(J.dest.lat, J.dest.lon), JSON.stringify(map)); } catch (e) {} }
-    if (G.journey !== J) return;
-    const T = shapeTown(map), an = { lat: T.lat - T.shift[1] / KZ, lon: T.lon + T.shift[0] / KX(T.lat) }, lead = G.planes[0];
-    const here = toLatLon(J.anchor, lead.x, lead.z), [nx, nz] = toLocal(an, here.lat, here.lon), dx = lead.x - nx, dz = lead.z - nz;
-    for (const p of G.planes) { p.x -= dx; p.z -= dz; }
-    J.anchor = an; V.journeyAnchor(an, dx, dz); V.addTown(T); J.tx = 0; J.tz = 0;
-    town = T; G.world.town = T; // the map keeps loading if you wander off
-  } catch (e) { /* the tiles still show the town */ }
+  const [cx, cz] = toLocal(J.anchor, J.dest.lat, J.dest.lon); J.tx = cx; J.tz = cz; J.alt = Math.max(J.alt, J.big ? 400 : 90);
 }
 // rain on the window: drops land on the glass, sit a moment, then run down
 const wet = $('wet'), wg = wet.getContext('2d'), drops = []; let wetOn = false;

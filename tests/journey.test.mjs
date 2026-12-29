@@ -1,6 +1,6 @@
 // Road trips without the network: the autopilot follows the great circle, the anchor moves along, and it arrives.
 // Run: node tests/journey.test.mjs
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed } from '../js/journey.js';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim } from '../js/journey.js';
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
 const mp = { lat: 42.0664, lon: -87.9373 }, bf = { lat: 39.9205, lon: -105.0867 };
 const total = distance(mp, bf);
@@ -25,4 +25,19 @@ ok(distance(here, bf) < 4000, 'it arrives');
 ok(t > 2.7 * 3600 && t < 3.4 * 3600, 'in about three hours: ' + (t / 3600).toFixed(2) + ' h');
 ok(maxOff < 2000, 'it stays on the great circle: never more than ' + Math.round(maxOff) + ' m of detour');
 ok(Math.abs(p.y - 600) < 30, 'it holds its cruising height: ' + Math.round(p.y) + ' m');
+
+// following a road: an L-shaped route east then north; the plane should stay near it and arrive
+{
+  const pts = []; for (let i = 0; i <= 60; i++) pts.push([-88 + i * 0.002, 42]); for (let i = 1; i <= 60; i++) pts.push([-88 + 0.12, 42 + i * 0.0015]);
+  const R = prepRoute(pts); ok(R.length > 15000 && R.length < 21000, 'route length ' + Math.round(R.length) + ' m');
+  let an = { lat: 42, lon: -88 }; const q = { x: 0, y: 60, z: 0, v: 40, th: 0, psi: 0, bank: 0, airT: 0, maxY: 0 };
+  const JJ = { speed: 40, alt: 60, big: false, arrived: false, circle: 450, tx: 0, tz: 0 };
+  let worst = 0, t = 0, left = 1e9;
+  while (t < 2000) {
+    const here = toLatLon(an, q.x, q.z), a = routeAim(R, here, 250); left = a.left; if (left < 300) break;
+    [JJ.tx, JJ.tz] = toLocal(an, a.lat, a.lon); stepJourney(q, {}, JJ, 0.25); t += 0.25; if (t > 20) worst = Math.max(worst, a.off);
+  }
+  ok(left < 300, 'it follows the road to the end in ' + Math.round(t) + ' s');
+  ok(worst < 200, 'it stays over the road, at most ' + Math.round(worst) + ' m off (corners included)');
+}
 console.log(fail ? fail + ' failed' : 'journey ok'); process.exit(fail ? 1 : 0);
