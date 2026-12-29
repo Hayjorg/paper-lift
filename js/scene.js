@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798512968';
-import { PLAYER_COLORS } from './data.js?v=1798512968';
-import { inPoly } from './town.js?v=1798512968';
+import * as THREE from '../vendor/three.module.min.js?v=1798513081';
+import { PLAYER_COLORS } from './data.js?v=1798513081';
+import { inPoly } from './town.js?v=1798513081';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -301,7 +301,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const add = (geom, color, sx, sy, sz, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geom, mat(color)); m.scale.set(sx, sy, sz); m.position.set(x, y, z); g.add(m); return m; };
     add(geo.box, '#c9a47a', 5, 0.25, 9, -2.5, H + 0.12, 0);
     for (const z of [-4.4, 4.4]) add(geo.box, '#e9eef6', 5, 0.12, 0.12, -2.5, H + 1.1, z);
-    add(geo.cyl, '#d9d9d9', 0.1, 4, 0.1, -4.5, H + 2, -4.2); add(geo.cone, '#ff6b5e', 0.7, 2, 0.7, -4.5, H + 3.6, -3.4).rotation.x = Math.PI / 2;
+    add(geo.cyl, '#d9d9d9', 0.08, 3, 0.08, -6, H + 1.5, 6); add(geo.cone, '#ff6b5e', 0.5, 1.4, 0.5, -6, H + 2.7, 6.6).rotation.x = Math.PI / 2;
     return g;
   }
   function makeLaunch(sp) {
@@ -387,7 +387,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       if (u.kind === 'draft') {
         const d = u.d; u.tex.offset.y = -(t * d.str * 0.09 + d.phase) % 1;
         const riding = planes.some(p => p.lastDraft === d && p.inLift > 0.6 && p.state === 'fly');
-        u.col.material.opacity = Math.min(0.85, 0.3 + d.str * 0.06) * (riding ? 1.35 : 1);
+        u.col.material.opacity = Math.min(0.85, 0.3 + d.str * 0.06) * (riding ? 0.45 : 1); // fade the column you're inside, so you can see
         const near = planes.some(p => Math.abs(p.x - d.x) < 180 && Math.abs(p.z - d.z) < 180);
         u.pts.visible = near;
         if (near) { const a = u.pts.geometry.attributes.position.array; for (let i = 0; i < u.seeds.length; i++) { const [f0, ang, rad] = u.seeds[i], f = (f0 + t * d.str * 0.025) % 1, aa = ang + t * 0.6; a[i * 3] = Math.cos(aa) * rad; a[i * 3 + 1] = f * u.h; a[i * 3 + 2] = Math.sin(aa) * rad; } u.pts.geometry.attributes.position.needsUpdate = true; }
@@ -399,9 +399,9 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     planes.forEach((p, i) => {
       const c = camFor(i), cam = c.cam;
       const fx2 = Math.cos(p.psi), fz2 = Math.sin(p.psi);
-      const back = p.state === 'hold' ? 5.5 : 6.2, upOff = p.state === 'hold' ? 1.8 : 1.7 + Math.max(0, -p.th) * 2.5;
+      const back = p.state === 'hold' ? 5.5 : 6.4, upOff = p.state === 'hold' ? 1.9 : 2.5 + Math.max(0, -p.th) * 2.5;
       v3.set(p.x - fx2 * back, Math.max(1.2, p.y + upOff), p.z - fz2 * back);
-      v4.set(p.x + fx2 * 10, p.y + Math.sin(p.th) * 6 + 0.6, p.z + fz2 * 10);
+      v4.set(p.x + fx2 * 9, p.y + Math.sin(p.th) * 5 - 0.2, p.z + fz2 * 9);
       if (!c.init) { cam.position.copy(v3); c.look.copy(v4); c.init = true; }
       const k = Math.min(1, dt * (p.state === 'fly' ? 5 : 3));
       cam.position.lerp(v3, k); c.look.lerp(v4, Math.min(1, dt * 7));

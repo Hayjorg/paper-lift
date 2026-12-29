@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798512968';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798512968';
-import { createScene } from './scene.js?v=1798512968';
-import { drawPlaneShape } from './draw2d.js?v=1798512968';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798512968';
-import { load, save } from './save.js?v=1798512968';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798512968';
-import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798512968';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513081';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798513081';
+import { createScene } from './scene.js?v=1798513081';
+import { drawPlaneShape } from './draw2d.js?v=1798513081';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513081';
+import { load, save } from './save.js?v=1798513081';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798513081';
+import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798513081';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
