@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518268';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518268';
-import { createScene } from './scene.js?v=1798518268';
-import { drawPlaneShape } from './draw2d.js?v=1798518268';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518268';
-import { load, save } from './save.js?v=1798518268';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798518268';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518268';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518268';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518414';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518414';
+import { createScene } from './scene.js?v=1798518414';
+import { drawPlaneShape } from './draw2d.js?v=1798518414';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518414';
+import { load, save } from './save.js?v=1798518414';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798518414';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518414';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518414';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -270,7 +270,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798518268', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798518414', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
