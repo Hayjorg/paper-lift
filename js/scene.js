@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798514447';
-import { PLAYER_COLORS } from './data.js?v=1798514447';
-import { inPoly, hitBuilding } from './town.js?v=1798514447';
+import * as THREE from '../vendor/three.module.min.js?v=1798514538';
+import { PLAYER_COLORS } from './data.js?v=1798514538';
+import { inPoly, hitBuilding } from './town.js?v=1798514538';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -176,7 +176,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     // a steady size on screen, so a name far down the street is as easy to read as one close by
     const m = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, sizeAttenuation: false });
-    const sp = new THREE.Sprite(m), hgt = street ? 0.034 : 0.04; sp.scale.set(hgt * c.width / c.height, hgt, 1); sp.renderOrder = 2;
+    const sp = new THREE.Sprite(m), hgt = street ? 0.04 : 0.045; sp.scale.set(hgt * c.width / c.height, hgt, 1); sp.renderOrder = 2;
     labels.push(sp); sp.userData.label = true;
     return sp;
   }
@@ -192,7 +192,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       let run = 0;
       for (let i = 0; i < r.pts.length - 1; i++) {
         const [x0, z0] = r.pts[i], [x1, z1] = r.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
-        if (L > 30 || run > 60) { const x = (x0 + x1) / 2, z = (z0 + z1) / 2; if (Math.hypot(x, z) > 15 && room(r.name, x, z, 260)) put(r.name, kind, x, kind === 'street' ? 6 : 7, z); run = 0; }
+        if (L > 30 || run > 60) { const x = (x0 + x1) / 2, z = (z0 + z1) / 2; if (Math.hypot(x, z) > 15 && room(r.name, x, z, 260)) put(r.name, kind, x, kind === 'street' ? 13 : 14, z); run = 0; }
         run += L;
       }
     }
