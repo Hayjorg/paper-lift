@@ -39,3 +39,15 @@ DEV=/path/package.json node tests/phone.test.mjs
 ## Real towns
 Type a town or address on the title screen. The game looks it up with OpenStreetMap's Nominatim, loads the buildings, streets, parks, water and parking lots within 700 m from the Overpass API, and builds them around the launch spot. Buildings are solid. Updrafts rise off parking lots, big roofs and parks. A loaded town is remembered in the browser. Map data © OpenStreetMap contributors (ODbL), credited on screen whenever a town is loaded. This needs the GitHub Pages version (the claude.ai preview can't reach the map servers).
 - Release: run sh tools/bump.sh before pushing code changes.
+
+## Free fly
+No scores and no crashes: bounce off walls, skim the ground, and use an endless rubber band propeller to explore your town.
+
+## Road trips
+Pick a destination on the title screen and the plane flies itself there along the highways, over real towns and buildings, day into night, with changing weather (rain on the window, storms with thunder), birds and the odd hot air balloon. Steer or climb any time and it finds the road again. `C` changes the view, `[` and `]` change the speed, and phones get the same buttons. Continue trip picks up where you left off.
+
+- Ground and buildings: OpenMapTiles vector tiles from [OpenFreeMap](https://openfreemap.org) (free, no key, no request limits; attribution shown on screen), decoded in a worker (`js/vtworker.js`) with the vendored `pbf`, `@mapbox/vector-tile`, `@mapbox/point-geometry` and `earcut` (licenses in `vendor/vt/LICENSES.txt`).
+- Route: one driving route per trip from the FOSSGIS OSRM server (`routing.openstreetmap.de`, light use, one request), with a straight great-circle course if it can't load.
+- Autopilot, route following and tile math: `js/journey.js`, tested in `tests/journey.test.mjs`.
+
+Map data © OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap.

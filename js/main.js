@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798518886';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798518886';
-import { createScene } from './scene.js?v=1798518886';
-import { drawPlaneShape } from './draw2d.js?v=1798518886';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798518886';
-import { load, save } from './save.js?v=1798518886';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798518886';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798518886';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798518886';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798519007';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798519007';
+import { createScene } from './scene.js?v=1798519007';
+import { drawPlaneShape } from './draw2d.js?v=1798519007';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798519007';
+import { load, save } from './save.js?v=1798519007';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798519007';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798519007';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798519007';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -270,7 +270,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798518886', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798519007', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -326,6 +326,7 @@ async function startTrip(resume = false) {
   const route = await fetchRoute(start, dest), total = route ? route.length : distance(start, dest);
   startFlight(true);
   const wxPick = $('tripWx').value;
+  S.tripPrefs = { to: $('tripTo').value, hours: $('tripHours').value, plane: $('tripPlane').value, wx: wxPick }; save(S);
   const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, route, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 60), arrived: false, circle: big ? 2200 : 450, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
   // keep the screen awake for a long trip, where the browser allows it
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { J.lock = l; }).catch(() => {}); } catch (e) {}
@@ -469,6 +470,7 @@ function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = f
 function hideAll() { for (const id of ['title', 'hangar', 'results', 'pause']) $(id).hidden = true; }
 function showTitle() {
   stopTrip(); $('tripCard').hidden = true;
+  if (S.tripPrefs && !showTitle.done) { showTitle.done = true; const t = S.tripPrefs; if (t.to) $('tripTo').value = t.to; if (t.hours) $('tripHours').value = t.hours; if (t.plane) $('tripPlane').value = t.plane; if (t.wx) $('tripWx').value = t.wx; }
   $('tripResume').hidden = !S.trip; if (S.trip) $('tripResume').textContent = 'Continue to ' + String(S.trip.dest.name).split(',')[0];
   G.mode = 'title'; hideAll(); $('title').hidden = false; $('hud').hidden = true; $('hint').hidden = true;
   townUI();
