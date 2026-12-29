@@ -20,10 +20,10 @@ Working name, not yet checked for conflicts.
 - `js/sim.js`: flight model, updrafts, balloons, world generation. Pure logic, runs in tests.
 - `js/data.js`: planes, spots, upgrades, scraps.
 - `js/scene.js`: the 3D world with three.js (vendor/three.module.min.js r170, MIT): sky, ground, scenery, updraft columns, balloons, planes, chase cameras and split screen. All shapes and small canvas textures, no art files.
-- `js/point.js`: point-the-phone-like-a-remote steering. `js/draw2d.js`: the flat plane drawing used for hangar and phone pictures.
+- `js/point.js`: point-the-phone-like-a-remote steering and the phone's screen lock. `js/planeicon.js`: the flat plane picture used in the hangar and on the phone.
 - `js/sound.js`: Web Audio synth sounds (no audio files).
 - `js/main.js`: big-screen game, hangar, pairing. `phone.html`: the controller.
-- `js/net.js`, `js/tilt.js`: phone pairing and tilt, shared with Octopi in the Neighborhood (same relay, topic `planes/v1`).
+- `js/net.js`: phone pairing, shared with Octopi in the Neighborhood (same relay, topic `planes/v1`).
 - Vendor: `vendor/qrcode.js` (MIT).
 
 ## Tests
