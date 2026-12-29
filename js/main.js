@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517324';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517324';
-import { createScene } from './scene.js?v=1798517324';
-import { drawPlaneShape } from './draw2d.js?v=1798517324';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517324';
-import { load, save } from './save.js?v=1798517324';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798517324';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517324';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517324';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517367';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517367';
+import { createScene } from './scene.js?v=1798517367';
+import { drawPlaneShape } from './draw2d.js?v=1798517367';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517367';
+import { load, save } from './save.js?v=1798517367';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798517367';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517367';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517367';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -39,7 +39,7 @@ cv.addEventListener('pointermove', e => { mouse.x = e.clientX / W; mouse.y = e.c
 cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('pointerdown', e => { unlock(); if (e.button === 2) { mouse.right = true; mouse.used = now(); return; } mouse.down = true; mouse.used = now(); localUsedT = now(); localBoost++; });
 addEventListener('pointerup', e => { if (e.button === 2) mouse.right = false; else mouse.down = false; });
-addEventListener('blur', () => { keys.clear(); mouse.down = false; if (G.mode === 'fly' || G.mode === 'ready') { G.paused = true; showPause(); } });
+addEventListener('blur', () => { keys.clear(); mouse.down = false; mouse.right = false; if ((G.mode === 'fly' || G.mode === 'ready') && !G.journey) { G.paused = true; showPause(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (G.mode === 'fly' || G.mode === 'ready')) { G.paused = true; showPause(); } });
 
 const pads = new Map();
@@ -270,6 +270,8 @@ async function startTrip(resume = false) {
   startFlight(true);
   const wxPick = $('tripWx').value;
   const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 180), arrived: false, circle: big ? 2200 : 700, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
+  // keep the screen awake for a long trip, where the browser allows it
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { J.lock = l; }).catch(() => {}); } catch (e) {}
   G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
   if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
   V.journeyStart();
@@ -279,7 +281,7 @@ async function startTrip(resume = false) {
   st.textContent = `${Math.round(total / 1000).toLocaleString()} km to ${dest.name}.`;
 }
 function stopTrip() {
-  const J = G.journey; if (!J) return; G.journey = null; V.journeyStop(); town = J.startTown; V.spotKey = '';
+  const J = G.journey; if (!J) return; G.journey = null; try { J.lock && J.lock.release(); } catch (e) {} V.journeyStop(); town = J.startTown; V.spotKey = '';
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function journeyTick(dt) {
