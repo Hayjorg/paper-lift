@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798513546';
-import { PLAYER_COLORS } from './data.js?v=1798513546';
-import { inPoly, hitBuilding } from './town.js?v=1798513546';
+import * as THREE from '../vendor/three.module.min.js?v=1798514330';
+import { PLAYER_COLORS } from './data.js?v=1798514330';
+import { inPoly, hitBuilding } from './town.js?v=1798514330';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -123,16 +123,99 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     g.fillStyle = '#ffffff'; g.fillRect(62, 38, 4, 40); g.fillRect(44, 56, 40, 4);
     g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(46, 40, 6, 14);
   }, true);
+  // brick: courses of brick with a tall window per bay (apartments, schools, churches)
+  const brickTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    for (let y = 0, r = 0; y < h; y += 6, r++) for (let x = (r % 2) * 8 - 8; x < w; x += 16) { g.fillStyle = `rgba(0,0,0,${0.04 + ((x * 7 + y * 3) % 5) * 0.015})`; g.fillRect(x + 1, y + 1, 14, 4); }
+    g.fillStyle = 'rgba(0,0,0,.18)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1);
+    g.fillStyle = '#e8e2d6'; g.fillRect(38, 26, 52, 70); g.fillStyle = '#58708a'; g.fillRect(42, 30, 44, 62);
+    g.fillStyle = '#e8e2d6'; g.fillRect(62, 30, 4, 62); g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(44, 32, 8, 26);
+  }, true);
+  // shop: a storefront window with an awning band, plain wall above
+  const shopTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,.05)'; for (let y = 0; y < h; y += 12) g.fillRect(0, y, w, 1);
+    g.fillStyle = '#3e5267'; g.fillRect(6, 40, 116, 82); g.fillStyle = '#6d8aa6'; g.fillRect(10, 44, 50, 74); g.fillRect(66, 44, 52, 74);
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(12, 46, 10, 40); g.fillRect(68, 46, 10, 40);
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 30, w, 10);
+  }, true);
+  // big box store: long plain panels with a dark band near the top
+  const bigboxTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,.07)'; for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 2, h);
+    g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(0, 8, w, 10);
+  }, true);
+  // industrial: corrugated metal ribs and a strip of high windows
+  const metalTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 8) { g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(x, 0, 3, h); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x + 4, 0, 1, h); }
+    g.fillStyle = '#6a7f94'; g.fillRect(0, 14, w, 12);
+  }, true);
+  // glass towers: a tight grid of tinted panes
+  const glassTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) for (let y = 0; y < h; y += 64) { g.fillStyle = '#6f8ba5'; g.fillRect(x + 3, y + 6, 26, 52); g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x + 5, y + 8, 6, 30); }
+  }, true);
+  const WALL_TEX = { block: facadeTex, house: houseTex, brick: brickTex, shop: shopTex, bigbox: bigboxTex, industrial: metalTex, glass: glassTex };
   const roofTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }, true);
+  // a line moved sideways by d meters (for the two rails of a track)
+  function offset(pts, d) {
+    return pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] - (b[1] - a[1]) / L * d, p[1] + (b[0] - a[0]) / L * d]; });
+  }
+  // a name tag that always faces the camera: dark for streets, light for places
+  function labelSprite(text, kind) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 44;
+    g.font = `600 ${fs}px system-ui, sans-serif`; const tw = Math.ceil(g.measureText(text).width);
+    c.width = tw + 56; c.height = fs + 30;
+    const street = kind === 'street', rail = kind === 'rail';
+    g.fillStyle = street ? 'rgba(38,44,54,.86)' : rail ? 'rgba(90,74,60,.88)' : 'rgba(255,255,255,.92)';
+    const r = c.height / 2; g.beginPath(); g.moveTo(r, 0); g.lineTo(c.width - r, 0); g.arc(c.width - r, r, r, -Math.PI / 2, Math.PI / 2); g.lineTo(r, c.height); g.arc(r, r, r, Math.PI / 2, Math.PI * 1.5); g.fill();
+    if (!street && !rail) { g.fillStyle = { park: '#4f9a45', water: '#3d8fd6', school: '#c0603f', church: '#7a5ea8', shop: '#e0893a', campus: '#c0603f' }[kind] || '#5b6b7d'; g.beginPath(); g.arc(28, r, 9, 0, 7); g.fill(); }
+    g.font = `600 ${fs}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.fillStyle = street || rail ? '#ffffff' : '#25303b';
+    g.fillText(text, street || rail ? 28 : 44, r + 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true });
+    const sp = new THREE.Sprite(m), hgt = street ? 2.6 : 3.2; sp.scale.set(hgt * c.width / c.height, hgt, 1); sp.renderOrder = 2;
+    return sp;
+  }
+  function addLabels(T, piece, grp) {
+    const placed = T.labelsAt || (T.labelsAt = new Map());
+    const room = (name, x, z, gap) => { const list = placed.get(name) || []; if (list.some(([a, b]) => Math.hypot(a - x, b - z) < gap)) return false; list.push([x, z]); placed.set(name, list); return true; };
+    const put = (text, kind, x, y, z) => { const sp = labelSprite(text, kind); sp.position.set(x, y, z); grp.add(sp); };
+    // streets: at the middle of long stretches, again every 260 m along the same name
+    for (const r of [...piece.roads, ...(piece.rails || []), ...(piece.rivers || [])]) {
+      if (!r.name) continue;
+      const kind = piece.rails && piece.rails.includes(r) ? 'rail' : piece.rivers && piece.rivers.includes(r) ? 'water' : 'street';
+      let run = 0;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const [x0, z0] = r.pts[i], [x1, z1] = r.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
+        if (L > 30 || run > 60) { const x = (x0 + x1) / 2, z = (z0 + z1) / 2; if (Math.hypot(x, z) > 15 && room(r.name, x, z, 260)) put(r.name, kind, x, kind === 'street' ? 6 : 7, z); run = 0; }
+        run += L;
+      }
+    }
+    // landmarks: named schools, churches, stores and big buildings, and named parks, campuses and ponds
+    for (const b of piece.buildings) {
+      if (!b.name || b.launch) continue;
+      if (!(b.area > 600 || /school|church|shop|bigbox|civic|tower/.test(b.look))) continue;
+      if (room(b.name, b.cx, b.cz, 150)) put(b.name, b.look === 'bigbox' ? 'shop' : b.look, b.cx, b.h + (b.pitched ? 7 : 4), b.cz);
+    }
+    for (const a of piece.areas) {
+      if (!a.name || a.area < 2500 || a.kind === 'parking') continue;
+      let x = 0, z = 0; for (const p of a.pts) { x += p[0]; z += p[1]; } x /= a.pts.length; z /= a.pts.length;
+      if (room(a.name, x, z, 200)) put(a.name, a.kind === 'campus' ? 'school' : a.kind === 'water' ? 'water' : 'park', x, 8, z);
+    }
+  }
   // piece: the buildings, streets and areas to draw now (the whole town at first, then each newly loaded stretch)
   function buildTown(T, piece = T) {
     const grp = new THREE.Group(), col = new THREE.Color();
     // walls
     let P = [], N = [], U = [], C = [];
     const quad = (a, b, c, d, n, uv, color) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) { N.push(...n); C.push(color.r, color.g, color.b); } U.push(...uv[0], ...uv[1], ...uv[2], ...uv[0], ...uv[2], ...uv[3]); };
-    const P2 = [], N2 = [], U2 = [], C2 = [], keep = [P, N, U, C];
+    const buckets = {};
     for (const b of piece.buildings) {
-      if (b.style === 'house') { P = P2; N = N2; U = U2; C = C2; } else { [P, N, U, C] = keep; }
+      const key = WALL_TEX[b.tex] ? b.tex : b.style === 'house' ? 'house' : 'block';
+      if (!buckets[key]) buckets[key] = [[], [], [], []];
+      [P, N, U, C] = buckets[key];
       col.set(b.wall); const c2 = col.clone(); let run = 0;
       for (let i = 0; i < b.pts.length; i++) {
         const [x0, z0] = b.pts[i], [x1, z1] = b.pts[(i + 1) % b.pts.length], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) continue;
@@ -141,7 +224,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         quad([x0, b.minH, z0], [x1, b.minH, z1], [x1, b.h, z1], [x0, b.h, z0], [nx, 0, nz], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], c2);
       }
     }
-    for (const [pp, nn, uu, cc, tex] of [[...keep, facadeTex], [P2, N2, U2, C2, houseTex]]) {
+    for (const [key, [pp, nn, uu, cc]] of Object.entries(buckets)) { const tex = WALL_TEX[key];
       if (!pp.length) continue;
       const wg = new THREE.BufferGeometry();
       wg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
@@ -160,7 +243,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       g.computeVertexNormals(); g.userData.own = true; return g;
     };
     // houses get a pitched roof over their footprint's long side; everything else stays flat-topped
-    const pitched = b => b.style === 'house' && b.pts.length <= 10 && !b.launch;
+    const pitched = b => (b.pitched ?? b.style === 'house') && b.pts.length <= 12 && b.area < 1600 && !b.launch;
     grp.add(new THREE.Mesh(flat(piece.buildings.filter(b => !pitched(b)).map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
     const gp = [], gc = [];
     for (const b of piece.buildings) {
@@ -172,7 +255,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       let a0 = 1e9, a1 = -1e9, c0 = 1e9, c1 = -1e9;
       for (const [x, z] of b.pts) { const dx = x - b.cx, dz = z - b.cz, a = dx * ux + dz * uz, c = dx * vx + dz * vz; a0 = Math.min(a0, a); a1 = Math.max(a1, a); c0 = Math.min(c0, c); c1 = Math.max(c1, c); }
       const P = (a, c, y) => [b.cx + ux * a + vx * c, y, b.cz + uz * a + vz * c];
-      const cm = (c0 + c1) / 2, rise = Math.min(4, (c1 - c0) * 0.38), y0 = b.h, y1 = b.h + rise, o = 0.35;
+      const cm = (c0 + c1) / 2, rise = Math.min(b.look === 'church' ? 9 : 4, (c1 - c0) * (b.look === 'church' ? 0.6 : 0.38)), y0 = b.h, y1 = b.h + rise, o = 0.35;
       const A = P(a0 - o, c0 - o, y0), B = P(a1 + o, c0 - o, y0), C = P(a1 + o, c1 + o, y0), D = P(a0 - o, c1 + o, y0), R0 = P(a0 - o, cm, y1), R1 = P(a1 + o, cm, y1);
       const rc = new THREE.Color(b.roof), wc = new THREE.Color(b.wall);
       const tri = (p1, p2, p3, c) => { gp.push(...p1, ...p2, ...p3); for (let i = 0; i < 3; i++) gc.push(c.r, c.g, c.b); };
@@ -180,8 +263,8 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       tri(A, R0, D, wc); tri(B, C, R1, wc); // gable ends in the wall color
     }
     if (gp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3)); g.computeVertexNormals(); g.userData.own = true; grp.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))); }
-    const AREA = { park: '#79c25e', wood: '#4f8f45', water: '#3d8fd6', parking: '#8d9099' };
-    grp.add(new THREE.Mesh(flat(piece.areas.slice().sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
+    const AREA = { park: '#79c25e', wood: '#4f8f45', water: '#3d8fd6', parking: '#8d9099', campus: '#c9c1a4', golf: '#8fd06a', pitch: '#5fb05a' };
+    grp.add(new THREE.Mesh(flat(piece.areas.slice().sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : a.kind === 'pitch' ? 0.01 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
     // streets as flat ribbons, with a pale line down the middle of the wide ones
     const rp = [], rc = [], dark = new THREE.Color('#4a4e57'), lane = new THREE.Color('#e9e2c8');
     const ribbon = (pts, w, y, c) => {
@@ -191,8 +274,13 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         for (const v of [[x0 - nx, z0 - nz], [x1 - nx, z1 - nz], [x1 + nx, z1 + nz], [x0 - nx, z0 - nz], [x1 + nx, z1 + nz], [x0 + nx, z0 + nz]]) { rp.push(v[0], y, v[1]); rc.push(c.r, c.g, c.b); }
       }
     };
-    for (const r of piece.roads) ribbon(r.pts, r.w, 0.05, dark);
-    for (const r of piece.roads) if (r.w >= 8) ribbon(r.pts, 0.35, 0.06, lane);
+    const major = new THREE.Color('#5b5f68'), edge = new THREE.Color('#d9d6cc'), water = new THREE.Color('#3d8fd6'), ballast = new THREE.Color('#8a8178'), steel = new THREE.Color('#4d4844');
+    for (const r of piece.rivers || []) ribbon(r.pts, r.w, 0.035, water);
+    for (const r of piece.roads) ribbon(r.pts, r.w, 0.05, r.w >= 8 ? major : dark);
+    for (const r of piece.roads) if (r.w >= 8) { ribbon(r.pts, 0.35, 0.06, lane); }
+    for (const r of piece.rails || []) { ribbon(r.pts, 3.4, 0.055, ballast); ribbon(offset(r.pts, 0.72), 0.16, 0.075, steel); ribbon(offset(r.pts, -0.72), 0.16, 0.075, steel); }
+    // street, rail and landmark names, so you can tell where you are
+    addLabels(T, piece, grp);
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); rg.computeVertexNormals(); rg.userData.own = true;
     grp.add(new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
     // trees: along homey streets, and scattered in parks and woods

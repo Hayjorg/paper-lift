@@ -67,10 +67,10 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--c)}
   </section>
 </main>
 <script type="module">
-import { joinRoom, canPair } from './js/net.js?v=1798513546';
-import { lockScreen } from './js/tilt.js?v=1798513546';
-import { pointer } from './js/point.js?v=1798513546';
-import { drawPlaneShape } from './js/draw2d.js?v=1798513546';
+import { joinRoom, canPair } from './js/net.js?v=1798514330';
+import { lockScreen } from './js/tilt.js?v=1798514330';
+import { pointer } from './js/point.js?v=1798514330';
+import { drawPlaneShape } from './js/draw2d.js?v=1798514330';
 {
   const $ = id => document.getElementById(id);
   const store = { get(k, d) { try { const v = localStorage.getItem('paperlift.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('paperlift.pad.' + k, JSON.stringify(v)); } catch (e) {} } };

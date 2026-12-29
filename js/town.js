@@ -15,7 +15,7 @@ export async function geocode(name) {
   return { lat: +a[0].lat, lon: +a[0].lon, name: a[0].display_name.split(',').slice(0, 3).join(',') };
 }
 
-const query = A => `[out:json][timeout:30];(way["building"]${A};way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian)$"]${A};way["leisure"~"^(park|pitch|garden|playground)$"]${A};way["landuse"~"^(grass|recreation_ground|forest|meadow)$"]${A};way["natural"~"^(water|wood)$"]${A};way["amenity"="parking"]${A};);out geom qt;`;
+const query = A => `[out:json][timeout:30];(way["building"]${A};way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|pedestrian)$"]${A};way["leisure"~"^(park|pitch|garden|playground)$"]${A};way["landuse"~"^(grass|recreation_ground|forest|meadow)$"]${A};way["natural"~"^(water|wood)$"]${A};way["amenity"~"^(parking|school|college|university|hospital)$"]${A};way["railway"~"^(rail|light_rail|subway|tram)$"]${A};way["waterway"~"^(river|stream|canal)$"]${A};way["leisure"~"^(golf_course|stadium|sports_centre|swimming_pool)$"]${A};);out geom qt;`;
 async function overpass(q, lat0, lon0) {
   let last = null;
   for (const url of OVERPASS) {
@@ -57,7 +57,7 @@ export function fetchTile(T, i, j) {
 }
 
 // Keep only what the game uses, already in meters, so it is small enough to remember in the browser.
-const KEEP = ['building', 'height', 'building:levels', 'min_height', 'building:min_level', 'highway', 'leisure', 'landuse', 'natural', 'amenity', 'roof:colour', 'building:colour'];
+const KEEP = ['name', 'brand', 'shop', 'railway', 'waterway', 'building:material', 'roof:shape', 'roof:material', 'service', 'tunnel', 'bridge', 'building', 'height', 'building:levels', 'min_height', 'building:min_level', 'highway', 'leisure', 'landuse', 'natural', 'amenity', 'roof:colour', 'building:colour'];
 export function compact(elements, lat0, lon0) {
   const kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110574;
   const out = [];
@@ -91,7 +91,7 @@ export function inPoly(x, z, p) {
 // Turn the compact map into buildings with heights, streets with widths, open areas, and a collision grid.
 // clear: keep the launch spot itself free of anything taller than the launch.
 export function shapeTown(map, { clear = 14 } = {}) {
-  const T = { lat: map.lat, lon: map.lon, buildings: [], roads: [], areas: [], grid: new Map(), cell: 25, radius: RADIUS, maxH: 0, seen: new Set(), shift: [0, 0], center: [0, 0], launchH: 0, tiles: new Map() };
+  const T = { lat: map.lat, lon: map.lon, buildings: [], roads: [], areas: [], rails: [], rivers: [], grid: new Map(), cell: 25, radius: RADIUS, maxH: 0, seen: new Set(), shift: [0, 0], center: [0, 0], launchH: 0, tiles: new Map() };
   addWays(T, map.ways, false);
   // throw from the tallest roof near the middle of town: move everything so that roof's middle is the launch spot
   const near = T.buildings.filter(b => Math.hypot(b.cx, b.cz) < 160 && b.area > 120 && b.minH === 0).sort((a, b) => b.h - a.h)[0];
@@ -99,7 +99,7 @@ export function shapeTown(map, { clear = 14 } = {}) {
     const ox = near.cx, oz = near.cz;
     for (const b of T.buildings) moveBuilding(b, ox, oz);
     for (const r of T.roads) r.pts = r.pts.map(p => [p[0] - ox, p[1] - oz]);
-    for (const a of T.areas) a.pts = a.pts.map(p => [p[0] - ox, p[1] - oz]);
+    for (const a of [...T.areas, ...T.rails, ...T.rivers]) a.pts = a.pts.map(p => [p[0] - ox, p[1] - oz]);
     near.launch = true; T.launchH = near.h; T.shift = [ox, oz]; T.center = [-ox, -oz];
   }
   T.buildings = T.buildings.filter(b => b.launch || !b.pts.some(([x, z]) => Math.hypot(x, z) < clear) || b.h < T.launchH - 2);
@@ -114,7 +114,7 @@ function gridAdd(T, b) {
 // Add ways to the town and return just the new pieces (for drawing and for new updrafts).
 // live: a stretch loaded later, so shift it like the first part and put it in the collision grid now.
 export function addWays(T, ways, live = true) {
-  const piece = { buildings: [], roads: [], areas: [] }, [sx, sz] = live ? T.shift : [0, 0];
+  const piece = { buildings: [], roads: [], areas: [], rails: [], rivers: [] }, [sx, sz] = live ? T.shift : [0, 0];
   for (const w of ways) {
     if (w.id != null) { if (T.seen.has(w.id)) continue; T.seen.add(w.id); }
     const t = w.tags, P = live ? w.pts.map(p => [p[0] - sx, p[1] - sz]) : w.pts;
@@ -129,23 +129,66 @@ export function addWays(T, ways, live = true) {
       h = Math.min(h, 320);
       let minH = num(t.min_height); if (!(minH >= 0)) { const ml = num(t['building:min_level']); minH = ml > 0 ? ml * 3.2 : 0; }
       if (minH >= h) minH = 0;
-      const b = { id: T.buildings.length, pts, h, minH, area, kind: t.building, wall: safeColor(t['building:colour']) || WALLS[(hash(seed) * WALLS.length) | 0], roof: safeColor(t['roof:colour']) || ROOFS[(hash(seed + 1) * ROOFS.length) | 0], seed };
+      const look = lookOf(t, h, area), pal = LOOKS[look], mat = MATERIAL[t['building:material']];
+      const b = { id: T.buildings.length, pts, h, minH, area, kind: t.building, look, name: label(t.name || t.brand), seed,
+        wall: safeColor(t['building:colour']) || pick(mat || pal.walls, seed), roof: safeColor(t['roof:colour']) || pick(ROOF_MAT[t['roof:material']] || pal.roofs, seed + 1),
+        tex: mat ? (t['building:material'] === 'brick' ? 'brick' : t['building:material'] === 'glass' ? 'glass' : pal.tex) : pal.tex,
+        pitched: t['roof:shape'] ? /gabled|hipped|pyramidal|gambrel|mansard|half-hipped|saltbox/.test(t['roof:shape']) : pal.pitched };
       let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9; for (const [x, z] of pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z); }
       b.box = [mnx, mnz, mxx, mxz]; b.cx = (mnx + mxx) / 2; b.cz = (mnz + mxz) / 2;
-      b.style = h < 11 && area < 450 ? 'house' : 'block';
+      b.style = look === 'house' ? 'house' : 'block';
       if (live && Math.hypot(b.cx, b.cz) < 30) continue; // never drop a building onto the launch spot
       T.buildings.push(b); piece.buildings.push(b); T.maxH = Math.max(T.maxH, h);
       if (live) gridAdd(T, b);
     } else if (t.highway) {
-      const r = { pts: P, w: ROAD_W[t.highway] || 6, kind: t.highway }; T.roads.push(r); piece.roads.push(r);
+      if (t.tunnel && t.tunnel !== 'no') continue;
+      const r = { pts: P, w: ROAD_W[t.highway] || 6, kind: t.highway, name: t.highway === 'service' ? null : label(t.name) }; T.roads.push(r); piece.roads.push(r);
+    } else if (t.railway) {
+      if (t.tunnel && t.tunnel !== 'no') continue;
+      const r = { pts: P, kind: t.railway, name: label(t.name) }; (T.rails = T.rails || []).push(r); (piece.rails = piece.rails || []).push(r);
+    } else if (t.waterway && !closed) {
+      const r = { pts: P, w: t.waterway === 'river' ? 14 : t.waterway === 'canal' ? 9 : 4, kind: t.waterway, name: label(t.name) }; (T.rivers = T.rivers || []).push(r); (piece.rivers = piece.rivers || []).push(r);
     } else if (closed) {
-      const kind = t.amenity === 'parking' ? 'parking' : t.natural === 'water' ? 'water' : (t.natural === 'wood' || t.landuse === 'forest') ? 'wood' : 'park';
+      const kind = t.amenity === 'parking' ? 'parking' : t.natural === 'water' || t.leisure === 'swimming_pool' ? 'water' : (t.natural === 'wood' || t.landuse === 'forest') ? 'wood'
+        : /school|college|university|hospital/.test(t.amenity || '') ? 'campus' : t.leisure === 'golf_course' ? 'golf' : t.leisure === 'pitch' || t.leisure === 'stadium' || t.leisure === 'sports_centre' ? 'pitch' : 'park';
       const pts = P.slice(0, -1); if (pts.length < 3) continue;
-      const a = { pts: polyArea(pts) < 0 ? pts.reverse() : pts, kind, area: Math.abs(polyArea(pts)) }; T.areas.push(a); piece.areas.push(a);
+      const a = { pts: polyArea(pts) < 0 ? pts.reverse() : pts, kind, area: Math.abs(polyArea(pts)), name: label(t.name) }; T.areas.push(a); piece.areas.push(a);
     }
   }
   return piece;
 }
+// What a building looks like, from what the map says it is: type tag first, then shop tags, then its size.
+function lookOf(t, h, area) {
+  const k = t.building;
+  if (/^(house|detached|semidetached_house|bungalow|cabin|farm|terrace)$/.test(k)) return area > 600 ? 'apartment' : 'house';
+  if (k === 'garage' || k === 'garages' || k === 'shed' || k === 'carport') return 'garage';
+  if (/^(apartments|residential|dormitory)$/.test(k)) return h < 11 && area < 450 ? 'house' : 'apartment';
+  if (/^(retail|commercial|supermarket|kiosk)$/.test(k) || t.shop) return area > 2500 ? 'bigbox' : 'shop';
+  if (/^(industrial|warehouse|manufacture|hangar|storage_tank|service)$/.test(k)) return 'industrial';
+  if (/^(school|college|university|kindergarten)$/.test(k) || /school|college/.test(t.amenity || '')) return 'school';
+  if (/^(church|chapel|cathedral|mosque|temple|synagogue|religious)$/.test(k) || t.amenity === 'place_of_worship') return 'church';
+  if (/^(office|hotel|hospital|civic|public|government|train_station|fire_station)$/.test(k)) return h > 20 ? 'tower' : 'civic';
+  if (h > 24) return 'tower';
+  if (h < 11 && area < 450) return 'house';
+  return area > 2500 ? (h < 10 ? 'bigbox' : 'civic') : 'shop';
+}
+const LOOKS = {
+  house: { tex: 'house', pitched: true, walls: ['#ece6da', '#dfe6ee', '#f0e2cc', '#d9d4c7', '#c7d3c4', '#e7d6c6', '#cfc5b4', '#b9c6d3'], roofs: ['#5f6670', '#6d4b3d', '#4f565e', '#7b6a5c', '#3f444c'] },
+  garage: { tex: 'house', pitched: false, walls: ['#d8d3c8', '#cfd4da'], roofs: ['#6a6f77'] },
+  apartment: { tex: 'brick', pitched: false, walls: ['#b8735a', '#a8644e', '#c4876a', '#9c6b56', '#d2b49a'], roofs: ['#6a6e75', '#7b8088'] },
+  shop: { tex: 'shop', pitched: false, walls: ['#d9cdb6', '#c9b79c', '#b37d62', '#e1ddd4', '#bfb3a3'], roofs: ['#8d9097', '#a3a6ab'] },
+  bigbox: { tex: 'bigbox', pitched: false, walls: ['#d6d2c8', '#cbc4b5', '#e0dcd2', '#bdb6a8'], roofs: ['#e4e6e8', '#d7dadd'] },
+  industrial: { tex: 'industrial', pitched: false, walls: ['#b9bfc6', '#a9b2ba', '#c8c2b4', '#9ea6ad'], roofs: ['#c9ccd0', '#b5b9be'] },
+  school: { tex: 'brick', pitched: false, walls: ['#b0654c', '#a65d47', '#c07a5c'], roofs: ['#7b8088', '#d4d6d8'] },
+  church: { tex: 'brick', pitched: true, walls: ['#b8846a', '#d8cdb8', '#a86c55'], roofs: ['#4f565e', '#5c4a42'] },
+  civic: { tex: 'block', pitched: false, walls: ['#d8d2c4', '#c9c2b2', '#e0dcd4', '#b8b2a6'], roofs: ['#8d9097', '#9a9da3'] },
+  tower: { tex: 'glass', pitched: false, walls: ['#9fb3c4', '#b7c3cc', '#8fa3b5', '#c9cdd1'], roofs: ['#7b8088'] },
+};
+const MATERIAL = { brick: ['#b0654c', '#a65d47', '#bd7a5e', '#94523f'], wood: ['#c9a27a', '#b38b63', '#d8c4a6'], concrete: ['#b8b5ae', '#c6c3bb'], glass: ['#9fb3c4', '#8fa3b5'], stone: ['#c9bda6', '#b8ab94'], plaster: ['#e6dfd1', '#ddd5c4'], metal: ['#a9b2ba', '#b9bfc6'], vinyl: ['#e3e6e8', '#dfe5ec', '#ece6da'] };
+const ROOF_MAT = { metal: ['#9aa1a8'], tar_paper: ['#55595f'], roof_tiles: ['#9a5a44'], tile: ['#9a5a44'], slate: ['#4f565e'], asphalt: ['#5f6670'], gravel: ['#a7a59f'], concrete: ['#b5b3ad'], grass: ['#6e9f55'] };
+const pick = (list, seed) => list[(hash(seed) * list.length) | 0];
+// names go on the map as labels: plain text only, a sensible length
+const label = n => typeof n === 'string' && n.trim() ? n.replace(/[<>]/g, '').trim().slice(0, 40) : null;
 function safeColor(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim()) ? c.trim() : null; }
 
 // Is this point inside a building? Returns the building, or null.
@@ -175,4 +218,4 @@ export function townDrafts(T, rnd, existing = []) {
 function centroid(p) { let x = 0, z = 0; for (const q of p) { x += q[0]; z += q[1]; } return [x / p.length, z / p.length]; }
 
 // Remember a loaded town in this browser, so the next visit doesn't fetch it again.
-export function cacheKey(lat, lon) { return `paperlift.town.${lat.toFixed(4)},${lon.toFixed(4)}`; }
+export function cacheKey(lat, lon) { return `paperlift.town2.${lat.toFixed(4)},${lon.toFixed(4)}`; }

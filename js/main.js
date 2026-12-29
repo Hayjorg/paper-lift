@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513546';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798513546';
-import { createScene } from './scene.js?v=1798513546';
-import { drawPlaneShape } from './draw2d.js?v=1798513546';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513546';
-import { load, save } from './save.js?v=1798513546';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798513546';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798513546';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798514330';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798514330';
+import { createScene } from './scene.js?v=1798514330';
+import { drawPlaneShape } from './draw2d.js?v=1798514330';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798514330';
+import { load, save } from './save.js?v=1798514330';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798514330';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798514330';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -209,7 +209,7 @@ function moreTown(planes) {
   let next = null;
   for (const p of planes) { if (p.state === 'done') continue; const t = tilesNeeded(town, p.x, p.z)[0]; if (t && (!next || t.d < next.d)) next = t; }
   if (!next) return;
-  const T = town, key = 'paperlift.tile.' + T.lat.toFixed(5) + ',' + T.lon.toFixed(5) + '.' + next.key;
+  const T = town, key = 'paperlift.tile2.' + T.lat.toFixed(5) + ',' + T.lon.toFixed(5) + '.' + next.key;
   T.tiles.set(next.key, 'loading'); tileBusy = true;
   let cached = null; try { cached = JSON.parse(localStorage.getItem(key)); } catch (e) {}
   (cached ? Promise.resolve(cached) : fetchTile(T, next.i, next.j).then(m => { try { localStorage.setItem(key, JSON.stringify(m)); } catch (e) {} return m; }))
@@ -375,6 +375,8 @@ $('bReset').onclick = () => {
 
 /* ---------- real towns from map data ---------- */
 let town = null, townBusy = false;
+// towns and stretches saved by older versions of the game lack names and building types: clear them out
+try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && (k.startsWith('paperlift.town.') || k.startsWith('paperlift.tile.'))) localStorage.removeItem(k); } } catch (e) {}
 function townUI(msg) {
   $('townState').textContent = msg || (town ? `Flying over ${S.town.name}. Map data © OpenStreetMap contributors.` : 'Type a town or address, and its real buildings and streets rise up around your launch spot.');
   $('townClear').hidden = !town; $('osm').hidden = !town;
