@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798513203';
-import { PLAYER_COLORS } from './data.js?v=1798513203';
-import { inPoly } from './town.js?v=1798513203';
+import * as THREE from '../vendor/three.module.min.js?v=1798513318';
+import { PLAYER_COLORS } from './data.js?v=1798513318';
+import { inPoly } from './town.js?v=1798513318';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -158,7 +158,27 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.computeVertexNormals(); g.userData.own = true; return g;
     };
-    grp.add(new THREE.Mesh(flat(T.buildings.map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
+    // houses get a pitched roof over their footprint's long side; everything else stays flat-topped
+    const pitched = b => b.style === 'house' && b.pts.length <= 10 && !b.launch;
+    grp.add(new THREE.Mesh(flat(T.buildings.filter(b => !pitched(b)).map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
+    const gp = [], gc = [];
+    for (const b of T.buildings) {
+      if (!pitched(b)) continue;
+      // the footprint's longest edge sets the ridge direction; fit a box around the footprint in that direction
+      let best = 0, ang = 0;
+      for (let i = 0; i < b.pts.length; i++) { const [x0, z0] = b.pts[i], [x1, z1] = b.pts[(i + 1) % b.pts.length], L = Math.hypot(x1 - x0, z1 - z0); if (L > best) { best = L; ang = Math.atan2(z1 - z0, x1 - x0); } }
+      const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux;
+      let a0 = 1e9, a1 = -1e9, c0 = 1e9, c1 = -1e9;
+      for (const [x, z] of b.pts) { const dx = x - b.cx, dz = z - b.cz, a = dx * ux + dz * uz, c = dx * vx + dz * vz; a0 = Math.min(a0, a); a1 = Math.max(a1, a); c0 = Math.min(c0, c); c1 = Math.max(c1, c); }
+      const P = (a, c, y) => [b.cx + ux * a + vx * c, y, b.cz + uz * a + vz * c];
+      const cm = (c0 + c1) / 2, rise = Math.min(4, (c1 - c0) * 0.38), y0 = b.h, y1 = b.h + rise, o = 0.35;
+      const A = P(a0 - o, c0 - o, y0), B = P(a1 + o, c0 - o, y0), C = P(a1 + o, c1 + o, y0), D = P(a0 - o, c1 + o, y0), R0 = P(a0 - o, cm, y1), R1 = P(a1 + o, cm, y1);
+      const rc = new THREE.Color(b.roof), wc = new THREE.Color(b.wall);
+      const tri = (p1, p2, p3, c) => { gp.push(...p1, ...p2, ...p3); for (let i = 0; i < 3; i++) gc.push(c.r, c.g, c.b); };
+      tri(A, B, R1, rc); tri(A, R1, R0, rc); tri(D, R0, R1, rc); tri(D, R1, C, rc); // the two slopes
+      tri(A, R0, D, wc); tri(B, C, R1, wc); // gable ends in the wall color
+    }
+    if (gp.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3)); g.computeVertexNormals(); g.userData.own = true; grp.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))); }
     const AREA = { park: '#79c25e', wood: '#4f8f45', water: '#3d8fd6', parking: '#8d9099' };
     grp.add(new THREE.Mesh(flat(T.areas.sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
     // streets as flat ribbons, with a pale line down the middle of the wide ones
