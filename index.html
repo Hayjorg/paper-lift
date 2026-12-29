@@ -91,6 +91,10 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
       <div class="towncard"><b>Fly over a real town</b>
         <div class="row"><input id="townName" type="text" placeholder="Mount Prospect, Illinois" aria-label="Town to fly over" autocomplete="off"><button class="q" id="townLoad">Load town</button><button class="q" id="townClear" hidden>Made-up world</button></div>
         <div class="small" id="townState"></div></div>
+      <div class="towncard"><b>Road trip: fly from your town to anywhere</b>
+        <div class="row"><input id="tripTo" type="text" placeholder="Broomfield, Colorado" aria-label="Where to fly" autocomplete="off"><button class="q" id="tripGo">Fly there</button></div>
+        <div class="row"><select id="tripHours" aria-label="How long the trip takes"><option value="1">About 1 hour</option><option value="3" selected>About 3 hours</option><option value="8">About 8 hours</option></select><select id="tripPlane" aria-label="Which plane"><option value="big">Big plane</option><option value="paper">Paper plane</option></select><button class="q" id="tripResume" hidden>Continue trip</button></div>
+        <div class="small" id="tripState">Starts from the town above. Sit back: it flies itself over the real map, day into night. Steer or climb any time and it finds its way back.</div></div>
       <div class="row" style="margin-top:8px"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button></div>
     </div>
     <div class="pair" id="pairBox">
@@ -128,6 +132,6 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </section>
 
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js?v=1798516279"></script>
+<script type="module" src="js/main.js?v=1798517014"></script>
 </body>
 </html>

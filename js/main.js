@@ -1,12 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798516279';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798516279';
-import { createScene } from './scene.js?v=1798516279';
-import { drawPlaneShape } from './draw2d.js?v=1798516279';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798516279';
-import { load, save } from './save.js?v=1798516279';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798516279';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798516279';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517014';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517014';
+import { createScene } from './scene.js?v=1798517014';
+import { drawPlaneShape } from './draw2d.js?v=1798517014';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798517014';
+import { load, save } from './save.js?v=1798517014';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798517014';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517014';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517014';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -190,6 +191,7 @@ function tick(dt) {
   if (G.mode !== 'ready' && G.mode !== 'fly' && G.mode !== 'results') return;
   const ev = [];
   updateTeam(G.planes);
+  if (G.journey) { journeyTick(dt); return; }
   for (const p of G.planes) {
     let inp = G.mode === 'results' ? { steer: 0, pitch: 0, throw: false, boost: p.boosts } : inputFor(p.ctl);
     if (p.state === 'hold' && G.mode === 'fly' && G.flyT > 15) inp = { steer: 0, pitch: 0.3, throw: p.charge < 0.5, boost: p.boosts };
@@ -250,16 +252,86 @@ function demoTick(dt) {
   for (const e of ev) if (e.t === 'pop') V.popFx(e.x, e.y, e.z, e.color);
   if (((demo.t * 120) | 0) % 60 === 0) ensureAround(demo.w, [demo.p]);
 }
+/* ---------- road trips ---------- */
+const TRIP_ZOOM = 12, TRIP_REACH = 15000;
+let tilesBusy = 0, tripT = 0, tripSave = 0;
+async function startTrip(resume = false) {
+  unlock();
+  const st = $('tripState');
+  if (!town) { st.textContent = 'Load a start town above first.'; return; }
+  let dest, from = null, alt0 = null;
+  try {
+    if (resume && S.trip) { dest = S.trip.dest; from = S.trip.here; alt0 = S.trip.alt; $('tripHours').value = String(S.trip.hours); $('tripPlane').value = S.trip.big ? 'big' : 'paper'; }
+    else { const q = $('tripTo').value.trim(); if (!q) { st.textContent = 'Type where you want to go.'; return; } st.textContent = 'Looking up ' + q + '…'; const g = await geocode(q); dest = { lat: g.lat, lon: g.lon, name: g.name }; }
+  } catch (e) { st.textContent = e.message || "Couldn't find that place."; return; }
+  const origin = { lat: town.lat - town.shift[1] / KZ, lon: town.lon + town.shift[0] / KX(town.lat) };
+  const big = $('tripPlane').value === 'big', hours = +$('tripHours').value || 3;
+  const start = from || origin, total = distance(start, dest);
+  startFlight(true);
+  const J = { dest, anchor: from ? { ...from } : origin, total, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 180), arrived: false, circle: big ? 2200 : 700, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
+  G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
+  if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
+  V.journeyStart();
+  const [ax, az] = aimPoint(J.anchor, J.anchor, dest);
+  for (const p of G.planes) { p.state = 'fly'; p.big = big; p.journey = true; p.hasProp = !big; p.v = 14; p.psi = Math.atan2(az, ax); p.th = 0.15; if (from) p.y = J.alt; }
+  G.mode = 'fly'; $('hint').innerHTML = `<b>Road trip to ${esc(dest.name)}.</b> Sit back. Steer or climb any time; let go and it heads back on course. Pause and pick Menu to stop; Continue trip picks up where you left off.`; $('hint').hidden = false; setTimeout(() => { if (G.journey === J) $('hint').hidden = true; }, 12000);
+  st.textContent = `${Math.round(total / 1000).toLocaleString()} km to ${dest.name}.`;
+}
+function stopTrip() {
+  const J = G.journey; if (!J) return; G.journey = null; V.journeyStop(); town = J.startTown; V.spotKey = '';
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function journeyTick(dt) {
+  const J = G.journey, lead = G.planes[0]; if (!lead) return;
+  if (!J.arrived) for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
+  else for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
+  tripT += dt; if (tripT < 0.5) return; tripT = 0;
+  const here = toLatLon(J.anchor, lead.x, lead.z), left = distance(here, J.dest);
+  J.left = left; J.here = here;
+  // a slow day: an hour of sky every five minutes, starting from the time on your clock
+  J.clock = (J.clock + 0.5 * 12 / 3600) % 24;
+  const h = J.clock, day = h < 5 || h > 21 ? 0 : h < 7 ? (h - 5) / 2 : h > 19 ? (21 - h) / 2 : 1, dusk = Math.max(0, 1 - Math.abs(h - 6.3) / 1.2, 1 - Math.abs(h - 19.7) / 1.2);
+  V.setDaylight(day, dusk);
+  // move the anchor along with you so the numbers stay small
+  if (!J.arrived && Math.hypot(lead.x, lead.z) > 5000) {
+    const dx = lead.x, dz = lead.z; J.anchor = here;
+    for (const p of G.planes) { p.x -= dx; p.z -= dz; }
+    V.journeyAnchor(J.anchor, dx, dz);
+    if (!J.moved) { J.moved = true; V.dropTown(); G.world.town = null; }
+  }
+  if (!J.arrived) { const [ax, az] = aimPoint(J.anchor, here, J.dest); J.tx = ax; J.tz = az; }
+  // the map under you: nearest tiles first, a few at a time, and the ones far behind let go
+  const need = tilesAround(J.anchor, lead.x + Math.cos(lead.psi) * 3000, lead.z + Math.sin(lead.psi) * 3000, TRIP_REACH, TRIP_ZOOM);
+  for (const t of need) { if (tilesBusy >= 3) break; if (V.journeyHas(t.key)) continue; tilesBusy++; V.journeyTile(t, J.anchor, () => { tilesBusy--; }); }
+  V.journeyDropFar(J.anchor, lead.x, lead.z, TRIP_REACH + 9000);
+  // arriving: slow down, circle the town and raise its real buildings
+  if (!J.arrived && left < (J.big ? 4000 : 1500)) arrive(J);
+  tripSave += 0.5; if (tripSave > 20 && !J.arrived) { tripSave = 0; S.trip = { dest: J.dest, here, alt: J.alt, hours: J.hours, big: J.big }; save(S); }
+}
+async function arrive(J) {
+  J.arrived = true; say(0, `Welcome to ${J.dest.name.split(',')[0]}!`, true); sfx.best(); S.trip = null; save(S);
+  const [cx, cz] = toLocal(J.anchor, J.dest.lat, J.dest.lon); J.tx = cx; J.tz = cz;
+  try {
+    let map = loadCached(J.dest); if (!map) { map = await fetchTown(J.dest.lat, J.dest.lon); try { localStorage.setItem(cacheKey(J.dest.lat, J.dest.lon), JSON.stringify(map)); } catch (e) {} }
+    if (G.journey !== J) return;
+    const T = shapeTown(map), an = { lat: T.lat - T.shift[1] / KZ, lon: T.lon + T.shift[0] / KX(T.lat) }, lead = G.planes[0];
+    const here = toLatLon(J.anchor, lead.x, lead.z), [nx, nz] = toLocal(an, here.lat, here.lon), dx = lead.x - nx, dz = lead.z - nz;
+    for (const p of G.planes) { p.x -= dx; p.z -= dz; }
+    J.anchor = an; V.journeyAnchor(an, dx, dz); V.addTown(T); J.tx = 0; J.tz = 0;
+    town = T; G.world.town = T; // the map keeps loading if you wander off
+  } catch (e) { /* the tiles still show the town */ }
+}
 function render(dt) {
   const flying = G.mode === 'title' || G.mode === 'hangar' ? (demo ? [demo.p] : []) : G.planes;
   const world = G.mode === 'title' || G.mode === 'hangar' ? (demo && demo.w) : G.world;
   if (!world || !flying.length) return;
   V.sync(world);
+  if (G.journey) V.journeyFrame(flying, dt, G.time);
   V.update(flying, G.time, dt, G.mode === 'title' || G.mode === 'hangar' ? 0 : (S.best[G.spot.id] || 0));
   G.views = V.render(flying, W, H);
   if (G.mode === 'ready' || G.mode === 'fly') {
     const live = G.planes.filter(p => p.state === 'fly');
-    ambience(live.length ? Math.max(...live.map(p => p.v)) : 0, live.length ? Math.max(...live.map(p => p.inLift)) : 0, dt, live.some(p => p.propOn));
+    ambience(live.length ? Math.min(G.journey ? 14 : 99, Math.max(...live.map(p => p.v))) : 0, live.length ? Math.max(...live.map(p => p.inLift)) : 0, dt, live.some(p => p.propOn));
     hud();
   } else ambience(0, 0, dt);
 }
@@ -286,6 +358,12 @@ function hud() {
     const msg = now() - sayT[i] < 1800 ? `<div class="say${sayBig[i] ? ' big' : ''}">${sayTxt[i]}</div>` : '';
     const lift = p.state === 'fly' && p.inLift > 0.6 ? `<span class="streak">rising ${p.inLift.toFixed(1)} m/s</span>` : '';
     const power = p.state === 'hold' && p.held ? `<div class="power"><i style="width:${Math.round(p.power * 100)}%;background:${p.power > 0.88 ? '#ffe14d' : p.power > 0.6 ? '#7ee081' : '#fff'}"></i></div>` : '';
+    if (G.journey) {
+      const J = G.journey, km = J.left != null ? J.left / 1000 : J.total / 1000, secs = J.arrived ? 0 : km * 1000 / Math.max(10, p.v);
+      const eta = J.arrived ? 'you made it' : secs > 3600 ? `about ${Math.floor(secs / 3600)} h ${Math.round(secs % 3600 / 60)} min left` : `about ${Math.max(1, Math.round(secs / 60))} min left`;
+      const prog = Math.max(0, Math.min(1, 1 - km * 1000 / J.total));
+      return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}"><div class="chip"><b>${esc(J.dest.name.split(',')[0])}</b><span>${Math.round(km).toLocaleString()} km, ${eta}</span><span>height ${Math.round(p.y)} m</span><span class="prop"><i style="width:${Math.round(prog * 100)}%;background:#5fb4f2"></i></span></div>${msg}</div>`;
+    }
     return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}">
       <div class="chip"><b>${multi ? `P${p.seat + 1} ` : ''}${Math.round(p.dist)} m</b><span>height ${Math.round(p.y)} m</span><span class="puffs">${dots}</span>${prop}${p.propOn ? '<span class="streak">prop</span>' : ''}${lift}${p.streak > 1 && p.leftT < 5 ? `<span class="streak">chain x${p.streak}</span>` : ''}${p.drafting ? '<span class="streak">slipstream</span>' : ''}${p.state === 'fly' ? arrowTo(p) : ''}</div>
       ${msg}${power}</div>`;
@@ -297,6 +375,8 @@ let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 2600); }
 function hideAll() { for (const id of ['title', 'hangar', 'results', 'pause']) $(id).hidden = true; }
 function showTitle() {
+  stopTrip();
+  $('tripResume').hidden = !S.trip; if (S.trip) $('tripResume').textContent = 'Continue to ' + String(S.trip.dest.name).split(',')[0];
   G.mode = 'title'; hideAll(); $('title').hidden = false; $('hud').hidden = true; $('hint').hidden = true;
   townUI();
   const sp = spotOf(S.spot), pl = PLANES.find(p => p.id === S.plane);
@@ -363,12 +443,15 @@ $('hangar').addEventListener('click', e => {
 /* ---------- buttons ---------- */
 $('bFly').onclick = () => { sfx.click(); startFlight(); };
 $('bFree').onclick = () => { sfx.click(); startFlight(true); };
+$('tripGo').onclick = () => { sfx.click(); startTrip(false); };
+$('tripResume').onclick = () => { sfx.click(); startTrip(true); };
+$('tripTo').addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') startTrip(false); });
 $('bHangar').onclick = () => { sfx.click(); openHangar(); };
 $('rAgain').onclick = () => { sfx.click(); startFlight(); };
 $('rHangar').onclick = () => { sfx.click(); openHangar(); };
 $('rTitle2').onclick = () => { sfx.click(); showTitle(); };
 $('pResume').onclick = () => togglePause();
-$('pQuit').onclick = () => { G.paused = false; showTitle(); };
+$('pQuit').onclick = () => { G.paused = false; stopTrip(); showTitle(); };
 $('bMusic').onclick = () => { S.music = !S.music; setMusic(S.music); save(S); $('bMusic').textContent = 'Music: ' + (S.music ? 'on' : 'off'); };
 $('bSfx').onclick = () => { S.sfx = !S.sfx; setSfx(S.sfx); save(S); $('bSfx').textContent = 'Sound: ' + (S.sfx ? 'on' : 'off'); };
 $('bMusic').textContent = 'Music: ' + (S.music ? 'on' : 'off'); $('bSfx').textContent = 'Sound: ' + (S.sfx ? 'on' : 'off');

@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798516279';
-import { PLAYER_COLORS } from './data.js?v=1798516279';
-import { inPoly, hitBuilding } from './town.js?v=1798516279';
+import * as THREE from '../vendor/three.module.min.js?v=1798517014';
+import { PLAYER_COLORS } from './data.js?v=1798517014';
+import { inPoly, hitBuilding } from './town.js?v=1798517014';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -39,7 +39,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
 
   // clouds: soft sprites scattered high up, moved along as you fly
   const cloudTex = canvasTex(256, 128, (g) => { g.fillStyle = '#fff'; for (const [x, y, r] of [[70, 80, 40], [120, 60, 52], [175, 78, 42], [130, 90, 40]]) { const rg = g.createRadialGradient(x, y, r * 0.4, x, y, r); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } });
-  const clouds = [];
+  const clouds = []; let cloudR = 700;
   for (let i = 0; i < 46; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, opacity: 0.9 })); const s = 60 + Math.random() * 80; m.scale.set(s, s * 0.5, 1); m.position.set((Math.random() - 0.3) * 1400, 70 + Math.random() * 120, (Math.random() - 0.5) * 1400); scene.add(m); clouds.push(m); }
 
   // ground: one big tiled plane that follows the cameras; its texture offset keeps it fixed in the world
@@ -539,7 +539,9 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         o.tg.setDrawRange(0, Math.min(o.N, (o.tg.drawRange.count | 0) + 1)); o.tg.attributes.position.needsUpdate = true;
       }
       o.marker.position.set(p.x, p.y + 2.2, p.z); o.marker.visible = planes.length > 1;
-      o.prop.visible = !!p.hasProp; if (p.hasProp) { o.blades.rotation.x = p.propSpin || 0; o.blur.material.opacity = p.propOn ? 0.35 : 0; }
+      if (p.big && !o.big) { o.big = makeAirliner(PLAYER_COLORS[p.seat % 4]); o.root.add(o.big); }
+      o.mesh.visible = !p.big; if (o.big) { o.big.visible = !!p.big; if (p.big) for (const f of o.big.userData.fans) f.rotation.x += dt * 30; }
+      o.prop.visible = !!p.hasProp && !p.big; if (p.hasProp) { o.blades.rotation.x = p.propSpin || 0; o.blur.material.opacity = p.propOn ? 0.35 : 0; }
     }
     // updraft columns: chevrons and bits rise at the column's own speed; the one you ride glows
     for (const [, o] of objs) {
@@ -559,6 +561,15 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     planes.forEach((p, i) => {
       const c = camFor(i), cam = c.cam;
       const fx2 = Math.cos(p.psi), fz2 = Math.sin(p.psi);
+      if (jOn && p.state === 'fly') {
+        // a calm travelling camera: no lag behind a fast plane, a slowly smoothed heading, and a gentle swing around to the sides
+        if (c.jpsi == null || !c.init) c.jpsi = p.psi;
+        c.jpsi += Math.atan2(Math.sin(p.psi - c.jpsi), Math.cos(p.psi - c.jpsi)) * Math.min(1, dt * 0.6);
+        const swing = Math.sin(t * 0.035 + i) * 0.75, a = c.jpsi + swing, bk = p.big ? 26 : 9, upj = p.big ? 7 : 2.6;
+        cam.position.set(p.x - Math.cos(a) * bk, p.y + upj, p.z - Math.sin(a) * bk);
+        c.look.set(p.x + Math.cos(c.jpsi) * 12, p.y - (p.big ? 1 : 0.4), p.z + Math.sin(c.jpsi) * 12);
+        cam.lookAt(c.look); c.init = true; return;
+      }
       const back = p.state === 'hold' ? 5.5 : 6.4, upOff = p.state === 'hold' ? 1.9 : 2.5 + Math.max(0, -p.th) * 2.5;
       v3.set(p.x - fx2 * back, Math.max(1.2, p.y + upOff), p.z - fz2 * back);
       v4.set(p.x + fx2 * 9, p.y + Math.sin(p.th) * 5 - 0.2, p.z + fz2 * 9);
@@ -588,7 +599,8 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       sky.position.copy(c.position); sunSprite.position.set(c.position.x - 400, c.position.y + 380, c.position.z - 300);
       const gp = planes[i] || planes[0];
       if (gp) ground.position.set(Math.round(gp.x / TILE) * TILE, 0, Math.round(gp.z / TILE) * TILE); // whole tiles, so the pattern stays put
-      for (const cl of clouds) { if (cl.position.x < c.position.x - 700) cl.position.x += 1400; if (cl.position.x > c.position.x + 700) cl.position.x -= 1400; if (cl.position.z < c.position.z - 700) cl.position.z += 1400; if (cl.position.z > c.position.z + 700) cl.position.z -= 1400; }
+      for (const cl of clouds) { if (cl.position.x < c.position.x - cloudR) cl.position.x += cloudR * 2; if (cl.position.x > c.position.x + cloudR) cl.position.x -= cloudR * 2; if (cl.position.z < c.position.z - cloudR) cl.position.z += cloudR * 2; if (cl.position.z > c.position.z + cloudR) cl.position.z -= cloudR * 2; }
+      if (stars.visible) stars.position.copy(c.position);
       renderer.setViewport(x, y, w, h); if (renderer.setScissor) renderer.setScissor(x, y, w, h);
       renderer.render(scene, c);
     });
@@ -602,7 +614,93 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const [vx, vy, vw, vh] = view; return [vx + (v3.x + 1) / 2 * vw, H - (vy + (v3.y + 1) / 2 * vh)];
   }
 
-  return { renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, popFx, clearPlanes, resetCams, project, layout, camFor, objs };
+  /* ---------- road trips: map tiles for ground, day and night, birds ---------- */
+  let jOn = false; const jTiles = new Map(), loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
+  const tileMat = new Map(); let night = 0;
+  const starGeo = new THREE.BufferGeometry(), sp3 = [];
+  for (let i = 0; i < 900; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 850, y = Math.abs(u); sp3.push(Math.sqrt(1 - y * y) * Math.cos(a) * r, y * r, Math.sqrt(1 - y * y) * Math.sin(a) * r); }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp3, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); stars.visible = false; stars.renderOrder = -9; scene.add(stars);
+  function placeTile(o, an) {
+    const b = o.b, kx = Math.cos(an.lat * Math.PI / 180) * 111320, kz = 110574;
+    const x0 = (b.w - an.lon) * kx, x1 = (b.e - an.lon) * kx, z0 = -(b.n - an.lat) * kz, z1 = -(b.s - an.lat) * kz;
+    o.mesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); o.mesh.scale.set(x1 - x0, z1 - z0, 1);
+  }
+  const tileGeo = new THREE.PlaneGeometry(1, 1); tileGeo.rotateX(-Math.PI / 2);
+  function journeyStart() {
+    jOn = true; ground.visible = false; rings.visible = false; bestRing.visible = false; bestFlag.visible = false;
+    scene.fog.near = 3000; scene.fog.far = 17000; cloudR = 5000;
+    for (const cl of clouds) { const s = 260 + Math.random() * 420; cl.scale.set(s, s * 0.45, 1); cl.position.set((Math.random() - 0.5) * 10000, 350 + Math.random() * 1300, (Math.random() - 0.5) * 10000); }
+    for (const c of cams) if (c) { c.cam.far = 26000; c.cam.near = 0.8; c.cam.updateProjectionMatrix(); }
+    skyGeo.scale(20, 20, 20); stars.scale.setScalar(20);
+  }
+  function journeyStop() {
+    if (!jOn) return; jOn = false; ground.visible = true; rings.visible = true; cloudR = 700;
+    for (const [, o] of jTiles) { scene.remove(o.mesh); o.mesh.material.map && o.mesh.material.map.dispose(); o.mesh.material.dispose(); } jTiles.clear();
+    for (const cl of clouds) { const s = 60 + Math.random() * 80; cl.scale.set(s, s * 0.5, 1); cl.position.set((Math.random() - 0.3) * 1400, 70 + Math.random() * 120, (Math.random() - 0.5) * 1400); }
+    for (const c of cams) if (c) { c.cam.far = 1600; c.cam.near = 0.3; c.cam.updateProjectionMatrix(); c.jpsi = null; }
+    skyGeo.scale(0.05, 0.05, 0.05); stars.scale.setScalar(1); stars.visible = false; setDaylight(1); for (const b of birds) scene.remove(b.g); birds.length = 0;
+  }
+  // a map tile laid on the ground; done() when its picture arrives (or fails)
+  function journeyTile(t, an, done) {
+    const m = new THREE.MeshBasicMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    m.color.setScalar(1 - night * 0.72); m.color.b = Math.min(1, m.color.b + night * 0.12);
+    const mesh = new THREE.Mesh(tileGeo, m); mesh.position.y = 0; mesh.visible = false;
+    const o = { mesh, b: t.b }; placeTile(o, an); jTiles.set(t.key, o); scene.add(mesh);
+    loader.load(`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`, tex => { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; if (jTiles.get(t.key) !== o) { tex.dispose(); return done(); } m.map = tex; m.needsUpdate = true; mesh.visible = true; done(); }, undefined, () => { jTiles.delete(t.key); scene.remove(mesh); m.dispose(); done(true); });
+  }
+  function journeyDropFar(an, x, z, reach) {
+    for (const [k, o] of jTiles) { const p = o.mesh.position, half = Math.max(o.mesh.scale.x, o.mesh.scale.y) / 2; if (Math.hypot(p.x - x, p.z - z) - half > reach) { scene.remove(o.mesh); o.mesh.material.map && o.mesh.material.map.dispose(); o.mesh.material.dispose(); jTiles.delete(k); } }
+  }
+  function journeyAnchor(an, dx, dz) {
+    for (const [, o] of jTiles) placeTile(o, an);
+    for (const c of cams) if (c) { c.cam.position.x -= dx; c.cam.position.z -= dz; c.look.x -= dx; c.look.z -= dz; }
+    for (const cl of clouds) { cl.position.x -= dx; cl.position.z -= dz; }
+    for (const b of birds) { b.g.position.x -= dx; b.g.position.z -= dz; }
+    for (const [, o] of planeObjs) { o.tg.setDrawRange(0, 0); o.last = null; }
+  }
+  function dropTown() {
+    if (townGroup) { scene.remove(townGroup); disposeGroup(townGroup, true); townGroup = null; labels.length = 0; }
+    if (launch) { scene.remove(launch); disposeGroup(launch); launch = null; }
+  }
+  function addTown(T) { dropTown(); townGroup = buildTown(T); scene.add(townGroup); }
+  // 1 is full day, 0 deep night; the sky, the light, the fog and the map all follow
+  const DAY = { top: new THREE.Color('#5fb4f2'), hor: new THREE.Color('#dff4ff'), fog: new THREE.Color('#cfeafc') };
+  const DUSK = { top: new THREE.Color('#3a4f9a'), hor: new THREE.Color('#ffb98a'), fog: new THREE.Color('#e9b9a0') };
+  const NIGHT = { top: new THREE.Color('#060b24'), hor: new THREE.Color('#1c2850'), fog: new THREE.Color('#141c3a') };
+  function setDaylight(f, dusk = 0) {
+    night = 1 - f;
+    const mix = (k) => { const c = NIGHT[k].clone().lerp(DAY[k], f); return c.lerp(DUSK[k], dusk * 0.8); };
+    const top = mix('top'), hor = mix('hor'), pos = skyGeo.attributes.position, R = skyGeo.boundingSphere ? skyGeo.boundingSphere.radius : 900;
+    for (let i = 0; i < pos.count; i++) { const k = Math.max(0, pos.getY(i) / (jOn ? 18000 : 900)); const c = hor.clone().lerp(top, Math.pow(Math.min(1, k), 0.6)); skyCol.set([c.r, c.g, c.b], i * 3); }
+    skyGeo.attributes.color.needsUpdate = true;
+    scene.fog.color.copy(mix('fog')); hemi.intensity = 0.35 + 1.25 * f; sun.intensity = 0.15 + 1.45 * f;
+    sunSprite.material.opacity = f; stars.visible = jOn && f < 0.6; stars.material.opacity = Math.max(0, 0.9 - f * 1.5);
+    for (const [, o] of jTiles) { o.mesh.material.color.setScalar(1 - night * 0.72); o.mesh.material.color.b = Math.min(1, o.mesh.material.color.b + night * 0.12); }
+    for (const cl of clouds) cl.material.color.setRGB(0.25 + 0.75 * f, 0.27 + 0.73 * f, 0.35 + 0.65 * f).lerp(new THREE.Color('#ffc6a8'), dusk * 0.5);
+  }
+  // birds: a little flock crossing ahead of you now and then
+  const birds = [];
+  function addFlock(p) {
+    const g = new THREE.Group(), n = 4 + (Math.random() * 6 | 0), m = new THREE.MeshBasicMaterial({ color: night > 0.6 ? '#1a1d26' : '#2b2f38', side: THREE.DoubleSide });
+    const wing = new THREE.BufferGeometry(); wing.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, -0.5, 0, 1.4, 0.35, 0, 0.2], 3));
+    for (let i = 0; i < n; i++) { const b = new THREE.Group(), L = new THREE.Mesh(wing, m), Rw = new THREE.Mesh(wing, m); Rw.scale.z = -1; b.add(L, Rw); b.position.set(-i * 2.4, (Math.random() - 0.5) * 1.5, (i % 2 ? 1 : -1) * i * 1.6); b.userData = { L, Rw, ph: Math.random() * 6 }; g.add(b); }
+    const ahead = 180 + Math.random() * 260, side = (Math.random() - 0.5) * 120, a = p.psi;
+    g.position.set(p.x + Math.cos(a) * ahead - Math.sin(a) * side, p.y + (Math.random() - 0.3) * 25, p.z + Math.sin(a) * ahead + Math.cos(a) * side);
+    const dir = a + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1) + (Math.random() - 0.5) * 0.8; g.rotation.y = -dir; g.scale.setScalar(p.big ? 2.2 : 1.2);
+    scene.add(g); birds.push({ g, dir, t: 0, sp: 9 + Math.random() * 5 });
+  }
+  function journeyFrame(planes, dt, t) {
+    const lead = planes[0]; if (!lead) return;
+    if (Math.random() < dt / 35 && birds.length < 3) addFlock(lead);
+    for (let i = birds.length - 1; i >= 0; i--) {
+      const b = birds[i]; b.t += dt; b.g.position.x += Math.cos(b.dir) * b.sp * dt; b.g.position.z += Math.sin(b.dir) * b.sp * dt;
+      for (const c of b.g.children) { const f = Math.sin(t * 9 + c.userData.ph) * 0.7; c.userData.L.rotation.x = f; c.userData.Rw.rotation.x = -f; }
+      if (b.t > 40 || Math.hypot(b.g.position.x - lead.x, b.g.position.z - lead.z) > 3000) { scene.remove(b.g); birds.splice(i, 1); }
+    }
+  }
+  return { journeyStart, journeyStop, journeyTile, journeyDropFar, journeyAnchor, journeyHas: k => jTiles.has(k), journeyFrame, setDaylight, dropTown, addTown,
+    renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, popFx, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
   function textSprite(text, color, round) {
@@ -652,4 +750,25 @@ function disposeGroup(o) {
     if (mt.map && mt.map.userData.own) mt.map.dispose();
     mt.dispose();
   });
+}
+// A big plane for long trips: a friendly, chunky airliner shape in white with the player's color on the tail.
+function makeAirliner(color) {
+  const g = new THREE.Group(), white = new THREE.MeshLambertMaterial({ color: '#f4f5f7' }), tint = new THREE.MeshLambertMaterial({ color }), grey = new THREE.MeshLambertMaterial({ color: '#8d949c' }), glass = new THREE.MeshLambertMaterial({ color: '#2d3d55' });
+  const add = (geom, m, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geom, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(rx, ry, rz); g.add(o); return o; };
+  const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 18), cone = new THREE.ConeGeometry(0.5, 1, 18), box = new THREE.BoxGeometry(1, 1, 1);
+  add(cyl, white, 0, 0, 0, 1.3, 9, 1.3, 0, 0, Math.PI / 2);            // body
+  add(cone, white, 5.1, 0, 0, 1.3, 1.4, 1.3, 0, 0, -Math.PI / 2);      // nose
+  add(cone, white, -5.4, 0.15, 0, 1.3, 2, 1.0, 0, 0, Math.PI / 2);     // tail cone
+  add(box, glass, 5.0, 0.3, 0, 0.6, 0.22, 0.9);                         // cockpit windows
+  add(box, tint, 0.3, -0.05, 0, 8.6, 0.1, 1.36);                         // a stripe down the side
+  for (let i = -3; i <= 3; i++) for (const s of [1, -1]) add(box, glass, i * 1.1 + 0.3, 0.28, s * 0.64, 0.28, 0.22, 0.05);
+  for (const s of [1, -1]) {
+    add(box, white, -0.2, -0.25, s * 3.4, 2.0, 0.16, 5.6, 0, s * 0.42, 0);  // wings, swept back
+    add(box, white, -5.0, 0.4, s * 1.2, 1.0, 0.1, 2.2, 0, s * 0.4, 0);       // tailplane
+    const eng = add(cyl, grey, 0.6, -0.75, s * 2.6, 0.75, 1.7, 0.75, 0, 0, Math.PI / 2);
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(0.34, 12), new THREE.MeshLambertMaterial({ color: '#3b4048', side: THREE.DoubleSide })); fan.position.set(1.47, -0.75, s * 2.6); fan.rotation.y = Math.PI / 2; g.add(fan);
+    (g.userData.fans = g.userData.fans || []).push(fan);
+  }
+  add(box, tint, -5.0, 1.5, 0, 1.6, 2.3, 0.14, 0, 0, -0.35);            // tail fin in the player's color
+  return g;
 }
