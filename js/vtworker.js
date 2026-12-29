@@ -1,9 +1,9 @@
 // Builds the 3D ground for road trips off the main thread: one map tile in, ready-to-draw shapes out.
 // Tiles are OpenMapTiles vector tiles from OpenFreeMap (data from OpenStreetMap). Land, water and parks
 // become flat colored shapes, roads become ribbons, and buildings rise to their mapped heights.
-import { VectorTile, classifyRings } from '../vendor/vt/vector-tile.js?v=1798518749';
-import Pbf from '../vendor/vt/pbf.js?v=1798518749';
-import earcut from '../vendor/vt/earcut.js?v=1798518749';
+import { VectorTile, classifyRings } from '../vendor/vt/vector-tile.js?v=1798518886';
+import Pbf from '../vendor/vt/pbf.js?v=1798518886';
+import earcut from '../vendor/vt/earcut.js?v=1798518886';
 
 const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const C = {
@@ -35,7 +35,8 @@ function build(id, buf, Wm, Hm, near, skip) {
     const flat = [], holes = [];
     for (let r = 0; r < rings.length; r++) { if (r) holes.push(flat.length / 2); for (const p of rings[r]) flat.push(sx(p.x), sz(p.y)); }
     const tri = earcut(flat, holes);
-    for (let i = 0; i < tri.length; i++) { const k = tri[i] * 2; gP.push(flat[k], y, flat[k + 1]); gC.push(col[0], col[1], col[2]); }
+    // earcut winds them facing down in these coordinates; flip each triangle so it faces the sky
+    for (let i = 0; i < tri.length; i += 3) for (const j of [0, 2, 1]) { const k = tri[i + j] * 2; gP.push(flat[k], y, flat[k + 1]); gC.push(col[0], col[1], col[2]); }
   };
   const polys = (layer, fn) => {
     const L = vt.layers[layer]; if (!L) return; ext = L.extent;
@@ -106,7 +107,7 @@ function build(id, buf, Wm, Hm, near, skip) {
     const flat = [], holes = [];
     for (let r = 0; r < rings.length; r++) { if (r) holes.push(flat.length / 2); for (const p of rings[r]) flat.push(sx(p.x), sz(p.y)); }
     const tri = earcut(flat, holes);
-    for (let t = 0; t < tri.length; t++) { const k = tri[t] * 2; bP.push(flat[k], h, flat[k + 1]); bN.push(0, 1, 0); bC.push(roof[0], roof[1], roof[2]); }
+    for (let t = 0; t < tri.length; t += 3) for (const j of [0, 2, 1]) { const k = tri[t + j] * 2; bP.push(flat[k], h, flat[k + 1]); bN.push(0, 1, 0); bC.push(roof[0], roof[1], roof[2]); }
   });
   // town names for the far tiles
   if (!near) { const L = vt.layers.place; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), c = f.properties.class; if (!/^(city|town|village)$/.test(c) || !f.properties.name) continue; const p = f.loadGeometry()[0][0]; if (p.x < 0 || p.y < 0 || p.x >= L.extent || p.y >= L.extent) continue; labels.push({ name: String(f.properties['name:latin'] || f.properties.name).slice(0, 40), cls: c, x: p.x * Wm / L.extent, z: p.y * Hm / L.extent }); } }
