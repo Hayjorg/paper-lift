@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798517187';
-import { PLAYER_COLORS } from './data.js?v=1798517187';
-import { inPoly, hitBuilding } from './town.js?v=1798517187';
+import * as THREE from '../vendor/three.module.min.js?v=1798517324';
+import { PLAYER_COLORS } from './data.js?v=1798517324';
+import { inPoly, hitBuilding } from './town.js?v=1798517324';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -626,6 +626,8 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const x0 = (b.w - an.lon) * kx, x1 = (b.e - an.lon) * kx, z0 = -(b.n - an.lat) * kz, z1 = -(b.s - an.lat) * kz;
     o.mesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); o.mesh.scale.set(x1 - x0, 1, z1 - z0);
   }
+  // the map dims at night and under storm clouds, with a touch of blue in the dark
+  const tintTile = m => { m.color.setScalar((1 - night * 0.5) * (1 - wxCloud * 0.32)); m.color.b = Math.min(1, m.color.b + night * 0.12); };
   const tileGeo = new THREE.PlaneGeometry(1, 1); tileGeo.rotateX(-Math.PI / 2);
   function journeyStart() {
     jOn = true; ground.visible = false; rings.visible = false; bestRing.visible = false; bestFlag.visible = false;
@@ -644,7 +646,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   // a map tile laid on the ground; done() when its picture arrives (or fails)
   function journeyTile(t, an, done) {
     const m = new THREE.MeshBasicMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    m.color.setScalar(1 - night * 0.5); m.color.b = Math.min(1, m.color.b + night * 0.12);
+    tintTile(m);
     const mesh = new THREE.Mesh(tileGeo, m); mesh.position.y = 0; mesh.visible = false;
     const o = { mesh, b: t.b }; placeTile(o, an); jTiles.set(t.key, o); scene.add(mesh);
     loader.load(`https://tile.openstreetmap.org/${t.z}/${t.x}/${t.y}.png`, tex => { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; if (jTiles.get(t.key) !== o) { tex.dispose(); return done(); } m.map = tex; m.needsUpdate = true; mesh.visible = true; done(); }, undefined, () => { jTiles.delete(t.key); scene.remove(mesh); m.dispose(); done(true); });
@@ -679,7 +681,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     scene.fog.color.copy(mix('fog')); baseHemi = (0.35 + 1.25 * f) * (1 - 0.3 * wxCloud); baseSun = (0.15 + 1.45 * f) * (1 - 0.75 * wxCloud); hemi.intensity = baseHemi; sun.intensity = baseSun;
     if (jOn) { scene.fog.near = 3000 - 2000 * wxCloud; scene.fog.far = 17000 - 10000 * wxCloud; }
     sunSprite.material.opacity = f * (1 - wxCloud); stars.visible = jOn && f < 0.6; stars.material.opacity = Math.max(0, 0.9 - f * 1.5);
-    for (const [, o] of jTiles) { o.mesh.material.color.setScalar(1 - night * 0.5); o.mesh.material.color.b = Math.min(1, o.mesh.material.color.b + night * 0.12); }
+    for (const [, o] of jTiles) tintTile(o.mesh.material);
     for (const cl of clouds) { cl.material.color.setRGB(0.25 + 0.75 * f, 0.27 + 0.73 * f, 0.35 + 0.65 * f).lerp(new THREE.Color('#ffc6a8'), dusk * 0.5 * (1 - wxCloud)).multiplyScalar(1 - 0.45 * wxCloud); cl.material.opacity = 0.9 + 0.1 * wxCloud; }
   }
   // weather: grey skies, rain streaks around the camera, lightning
