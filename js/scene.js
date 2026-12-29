@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798518531';
-import { PLAYER_COLORS } from './data.js?v=1798518531';
-import { inPoly, hitBuilding } from './town.js?v=1798518531';
+import * as THREE from '../vendor/three.module.min.js?v=1798518749';
+import { PLAYER_COLORS } from './data.js?v=1798518749';
+import { inPoly, hitBuilding } from './town.js?v=1798518749';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -638,7 +638,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   const winMat = new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), treeTrunk = new THREE.MeshLambertMaterial({ color: '#6f5236' }), treeCrown = new THREE.MeshLambertMaterial({ color: '#ffffff' }), TREE_COLS = ['#5d9a52', '#4c8a45', '#6aa657', '#3f7a3c'];
   const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   const roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-  const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const bldMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   for (const m of [groundMat, roadMat, bldMat, winMat, treeTrunk, treeCrown]) m.userData.shared = true;
   const up = n => { const a = new Float32Array(n * 3); for (let i = 1; i < a.length; i += 3) a[i] = 1; return a; };
   function journeyStart() {
