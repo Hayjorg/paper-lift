@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798514330';
-import { PLAYER_COLORS } from './data.js?v=1798514330';
-import { inPoly, hitBuilding } from './town.js?v=1798514330';
+import * as THREE from '../vendor/three.module.min.js?v=1798514447';
+import { PLAYER_COLORS } from './data.js?v=1798514447';
+import { inPoly, hitBuilding } from './town.js?v=1798514447';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -100,7 +100,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     ground.material.map = groundTex; ground.material.needsUpdate = true;
     if (launch) { scene.remove(launch); disposeGroup(launch); }
     launch = sp.onRoof ? makeRoofDeck(sp) : makeLaunch(sp); scene.add(launch);
-    if (townGroup) { scene.remove(townGroup); disposeGroup(townGroup, true); townGroup = null; }
+    if (townGroup) { scene.remove(townGroup); disposeGroup(townGroup, true); townGroup = null; labels.length = 0; }
     if (town) { townGroup = buildTown(town); scene.add(townGroup); }
   }
 
@@ -174,10 +174,13 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     g.font = `600 ${fs}px system-ui, sans-serif`; g.textBaseline = 'middle'; g.fillStyle = street || rail ? '#ffffff' : '#25303b';
     g.fillText(text, street || rail ? 28 : 44, r + 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true });
-    const sp = new THREE.Sprite(m), hgt = street ? 2.6 : 3.2; sp.scale.set(hgt * c.width / c.height, hgt, 1); sp.renderOrder = 2;
+    // a steady size on screen, so a name far down the street is as easy to read as one close by
+    const m = new THREE.SpriteMaterial({ map: t, depthWrite: false, transparent: true, sizeAttenuation: false });
+    const sp = new THREE.Sprite(m), hgt = street ? 0.034 : 0.04; sp.scale.set(hgt * c.width / c.height, hgt, 1); sp.renderOrder = 2;
+    labels.push(sp); sp.userData.label = true;
     return sp;
   }
+  const labels = []; let V_labT = -1;
   function addLabels(T, piece, grp) {
     const placed = T.labelsAt || (T.labelsAt = new Map());
     const room = (name, x, z, gap) => { const list = placed.get(name) || []; if (list.some(([a, b]) => Math.hypot(a - x, b - z) < gap)) return false; list.push([x, z]); placed.set(name, list); return true; };
@@ -477,6 +480,8 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   const v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
 
   function update(planes, t, dt, best) {
+    // names show within a few blocks of a plane, so the screen doesn't fill with them
+    if (labels.length && ((t * 4) | 0) !== V_labT) { V_labT = (t * 4) | 0; for (const sp of labels) { if (!sp.parent || !sp.parent.parent) continue; let near = 1e9; for (const p of planes) near = Math.min(near, Math.hypot(sp.position.x - p.x, sp.position.z - p.z)); sp.visible = near < 380; } }
     // planes, shadows, trails, markers
     for (const p of planes) {
       const o = planeObj(p);
