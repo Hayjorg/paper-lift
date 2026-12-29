@@ -38,3 +38,4 @@ DEV=/path/package.json node tests/phone.test.mjs
 
 ## Real towns
 Type a town or address on the title screen. The game looks it up with OpenStreetMap's Nominatim, loads the buildings, streets, parks, water and parking lots within 700 m from the Overpass API, and builds them around the launch spot. Buildings are solid. Updrafts rise off parking lots, big roofs and parks. A loaded town is remembered in the browser. Map data © OpenStreetMap contributors (ODbL), credited on screen whenever a town is loaded. This needs the GitHub Pages version (the claude.ai preview can't reach the map servers).
+- Release: run sh tools/bump.sh before pushing code changes.

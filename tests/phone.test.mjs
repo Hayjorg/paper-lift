@@ -6,7 +6,7 @@ const require = createRequire(process.env.DEV || import.meta.url);
 const { JSDOM } = require('jsdom'); const { createCanvas } = require('canvas');
 const root = new URL('../', import.meta.url);
 const src = fs.readFileSync(new URL('phone.html', root), 'utf8');
-const mod = src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/'\.\/js\/(\w+)\.js'/g, (m, n) => `'${new URL('js/' + n + '.js', root).href}'`);
+const mod = src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/'\.\/js\/(\w+)\.js(?:\?v=\d+)?'/g, (m, n) => `'${new URL('js/' + n + '.js', root).href}'`);
 const dom = new JSDOM(src.replace(/<script[\s\S]*?<\/script>/g, ''), { url: 'https://hayjorg.github.io/paper-lift/phone.html#ABCD', pretendToBeVisual: true });
 const w = dom.window, sent = []; let sock;
 w.HTMLCanvasElement.prototype.getContext = function () { if (!this._c) this._c = createCanvas(this.width, this.height); return this._c.getContext('2d'); };
