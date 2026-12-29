@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513081';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798513081';
-import { createScene } from './scene.js?v=1798513081';
-import { drawPlaneShape } from './draw2d.js?v=1798513081';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513081';
-import { load, save } from './save.js?v=1798513081';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798513081';
-import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798513081';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798513203';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798513203';
+import { createScene } from './scene.js?v=1798513203';
+import { drawPlaneShape } from './draw2d.js?v=1798513203';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798513203';
+import { load, save } from './save.js?v=1798513203';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798513203';
+import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798513203';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -366,15 +366,18 @@ async function loadTown(q) {
     const g = await geocode(q);
     let map = loadCached(g);
     if (!map) { townUI(`Found ${g.name}. Loading its buildings and streets…`); map = await fetchTown(g.lat, g.lon); try { localStorage.setItem(cacheKey(g.lat, g.lon), JSON.stringify(map)); } catch (e) {} }
-    town = shapeTown(map); S.town = { q, name: g.name, lat: g.lat, lon: g.lon }; save(S); demo = null; V.spotKey = '';
+    town = shapeTown(map); S.town = { q, name: g.name, lat: g.lat, lon: g.lon }; S.townOff = false; save(S); demo = null; V.spotKey = '';
     townUI(`Loaded ${town.buildings.length} buildings in ${g.name}. Map data © OpenStreetMap contributors.`); sfx.buy();
   } catch (e) { townUI(String(e && e.message || e).includes('fetch') ? "Couldn't reach the map servers. Real towns load on the GitHub Pages version of the game." : (e.message || 'Something went wrong loading that town.')); }
   townBusy = false; $('townLoad').disabled = false;
 }
 $('townLoad').onclick = () => { const q = $('townName').value.trim(); if (q) loadTown(q); };
 $('townName').addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') { const q = $('townName').value.trim(); if (q) loadTown(q); } });
-$('townClear').onclick = () => { town = null; S.town = null; save(S); demo = null; V.spotKey = ''; townUI(); };
+$('townClear').onclick = () => { town = null; S.town = null; S.townOff = true; save(S); demo = null; V.spotKey = ''; townUI(); };
+// the home town of the game: Mount Prospect, Illinois, unless the player picked another town or the made-up world
+const HOME_TOWN = 'Mount Prospect, Illinois';
 if (S.town) { const m = loadCached(S.town); if (m) town = shapeTown(m); else loadTown(S.town.q || S.town.name); }
+else if (!S.townOff && canPair()) loadTown(HOME_TOWN);
 
 window.__paperLift = { G, S: () => S, town: () => town, loadTown, startFlight, primary, openHangar, closeHangar, showTitle, inputFor, V, liftAt };
 setupPairing();
