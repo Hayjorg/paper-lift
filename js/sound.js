@@ -35,7 +35,10 @@ function noise(dur, type, f0, f1, vol = 0.3) {
   s.connect(fl); fl.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
 }
 export const sfx = {
-  pop() { noise(0.12, 'highpass', 2000, 6000, 0.5); tone(880, 0.18, 'sine', 0.25, 1.8); },
+  // a balloon bursting: a sharp crack, a low thump of air, and a short rubbery rattle
+  pop() { noise(0.05, 'highpass', 1400, 3200, 0.95); tone(120, 0.09, 'sine', 0.4, 0.45); noise(0.18, 'bandpass', 900, 500, 0.12); },
+  // hitting an updraft: a rush of air from below
+  gust() { noise(0.4, 'bandpass', 300, 1400, 0.4); },
   puff() { noise(0.35, 'lowpass', 1600, 300, 0.45); tone(160, 0.25, 'sine', 0.2, 0.6); },
   empty() { tone(220, 0.12, 'square', 0.08, 0.8); },
   throw(perfect) { noise(0.3, 'bandpass', 600, 3000, 0.35); if (perfect) { tone(hz(12), 0.2, 'triangle', 0.2); setTimeout(() => tone(hz(16), 0.3, 'triangle', 0.2), 90); } },

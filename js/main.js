@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798514538';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798514538';
-import { createScene } from './scene.js?v=1798514538';
-import { drawPlaneShape } from './draw2d.js?v=1798514538';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798514538';
-import { load, save } from './save.js?v=1798514538';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798514538';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798514538';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798515055';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798515055';
+import { createScene } from './scene.js?v=1798515055';
+import { drawPlaneShape } from './draw2d.js?v=1798515055';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798515055';
+import { load, save } from './save.js?v=1798515055';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798515055';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798515055';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -225,7 +225,8 @@ function moreTown(planes) {
 }
 function onEvent(e) {
   const p = G.planes[e.seat], ctl = p && p.ctl;
-  if (e.t === 'pop') { V.burst('pop', e.x, e.y, e.z, e.color, 26); V.shake(e.seat, 0.35); say(e.seat, G.planes.length > 1 ? '+1 puff for everyone' : '+1 puff'); sfx.pop(); buzz(ctl, 60); }
+  if (e.t === 'pop') { V.popFx(e.x, e.y, e.z, e.color); V.shake(e.seat, 0.45); say(e.seat, G.planes.length > 1 ? '+1 puff for everyone' : '+1 puff'); sfx.pop(); buzz(ctl, 60); }
+  else if (e.t === 'kick') { V.shake(e.seat, 0.3); sfx.gust(); buzz(ctl, 35); }
   else if (e.t === 'ride') { say(e.seat, e.streak > 1 ? `Updraft chain x${e.streak}!` : 'Updraft! Circle to climb', e.streak > 2); sfx.ride(e.streak); buzz(ctl, e.streak > 1 ? 50 : 30); }
   else if (e.t === 'boost') { V.burst('puff', e.x, e.y, e.z, '#ffffff', 12); sfx.puff(); buzz(ctl, 40); }
   else if (e.t === 'empty') { sfx.empty(); say(e.seat, 'No puffs left. Pop a balloon!'); }
@@ -243,7 +244,7 @@ function demoTick(dt) {
   }
   demo.t += dt;
   const ev = []; stepPlane(demo.p, autopilot(demo.p, demo.w, 1), demo.w, dt, [demo.p], ev);
-  for (const e of ev) if (e.t === 'pop') V.burst('pop', e.x, e.y, e.z, e.color, 16);
+  for (const e of ev) if (e.t === 'pop') V.popFx(e.x, e.y, e.z, e.color);
   if (((demo.t * 120) | 0) % 60 === 0) ensureAround(demo.w, [demo.p]);
 }
 function render(dt) {

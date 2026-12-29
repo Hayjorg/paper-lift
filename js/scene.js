@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798514538';
-import { PLAYER_COLORS } from './data.js?v=1798514538';
-import { inPoly, hitBuilding } from './town.js?v=1798514538';
+import * as THREE from '../vendor/three.module.min.js?v=1798515055';
+import { PLAYER_COLORS } from './data.js?v=1798515055';
+import { inPoly, hitBuilding } from './town.js?v=1798515055';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -473,6 +473,42 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     fxGeo.attributes.position.needsUpdate = true; fxGeo.attributes.color.needsUpdate = true;
   }
   function popBalloon(id) { const o = objs.get(id); if (o) o.visible = false; }
+  // a balloon bursting: a quick flash, torn rubber flung out that slows in the air and flutters down, and the string dropping
+  const shreds = [];
+  function popFx(x, y, z, color) {
+    const col = new THREE.Color(color);
+    const flash = new THREE.Mesh(geo.ball, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }));
+    flash.position.set(x, y, z); flash.scale.setScalar(1.3); scene.add(flash); shreds.push({ o: flash, flash: true, t: 0, life: 0.12 });
+    for (let i = 0; i < 16; i++) {
+      // each piece is a ragged little scrap of the balloon's skin
+      const n = 4 + (Math.random() * 3 | 0), pts = [];
+      for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, r = 0.18 + Math.random() * 0.32; pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * (0.4 + Math.random() * 0.8))); }
+      const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)), new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.8 + Math.random() * 0.35), emissive: col, emissiveIntensity: 0.15, side: THREE.DoubleSide, transparent: true }));
+      const a = Math.random() * Math.PI * 2, b = Math.asin(Math.random() * 2 - 1), s = 7 + Math.random() * 7;
+      m.position.set(x + Math.cos(a) * Math.cos(b) * 1.1, y + Math.sin(b) * 1.3, z + Math.sin(a) * Math.cos(b) * 1.1);
+      m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); scene.add(m);
+      shreds.push({ o: m, vx: Math.cos(a) * Math.cos(b) * s, vy: Math.sin(b) * s + 1.5, vz: Math.sin(a) * Math.cos(b) * s, spin: [(Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16], ph: Math.random() * 6, t: 0, life: 2.4 + Math.random() * 0.8 });
+    }
+    const sg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.3, -1.4, 0), new THREE.Vector3(0, -2.6, 0)]);
+    const str = new THREE.Line(sg, new THREE.LineBasicMaterial({ color: '#555555', transparent: true })); str.position.set(x, y - 1.4, z); scene.add(str);
+    shreds.push({ o: str, vx: 0, vy: 0, vz: 0, spin: [0, 0, 0.6], ph: 0, t: 0, life: 2.2, string: true });
+  }
+  function stepShreds(dt) {
+    for (let i = shreds.length - 1; i >= 0; i--) {
+      const s = shreds[i]; s.t += dt; const o = s.o;
+      if (s.flash) { o.scale.setScalar(1.3 + s.t / s.life * 2.6); o.material.opacity = 0.7 * (1 - s.t / s.life); }
+      else {
+        // light rubber: air drag slows it fast, then it drifts down with a flutter
+        const drag = Math.exp(-(s.string ? 1.2 : 3.6) * dt);
+        s.vx *= drag; s.vz *= drag; s.vy = s.vy * drag - (s.string ? 9 : 5.5) * dt;
+        if (!s.string) { s.vy = Math.max(s.vy, -2.6); s.vx += Math.sin(s.t * 7 + s.ph) * 2.2 * dt; s.vz += Math.cos(s.t * 6 + s.ph) * 2.2 * dt; }
+        o.position.x += s.vx * dt; o.position.y = Math.max(0.1, o.position.y + s.vy * dt); o.position.z += s.vz * dt;
+        o.rotation.x += s.spin[0] * dt; o.rotation.y += s.spin[1] * dt; o.rotation.z += s.spin[2] * dt;
+        const fade = s.life - s.t; o.material.opacity = Math.min(1, fade / 0.5);
+      }
+      if (s.t >= s.life) { scene.remove(o); o.geometry !== geo.ball && o.geometry.dispose(); o.material.dispose(); shreds.splice(i, 1); }
+    }
+  }
 
   /* ---------- per frame ---------- */
   const cams = [];
@@ -508,7 +544,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
       } else if (u.kind === 'balloon') { const b = u.b; o.position.y = b.y + Math.sin(b.bob + t * 1.6) * 0.3; o.visible = !b.popped; o.rotation.y = t * 0.4 + b.bob; }
     }
     if (best > 5) { bestRing.visible = true; bestRing.scale.set(best, best, 1); bestFlag.visible = true; bestFlag.position.set(best, 0, 0); } else { bestRing.visible = false; bestFlag.visible = false; }
-    stepFx(dt);
+    stepFx(dt); stepShreds(dt);
     // chase cameras
     planes.forEach((p, i) => {
       const c = camFor(i), cam = c.cam;
@@ -556,7 +592,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const [vx, vy, vw, vh] = view; return [vx + (v3.x + 1) / 2 * vw, H - (vy + (v3.y + 1) / 2 * vh)];
   }
 
-  return { renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, clearPlanes, resetCams, project, layout, camFor, objs };
+  return { renderer, scene, setSpot, townHas: () => !!townGroup, addTownPiece: (T, piece) => { if (townGroup) townGroup.add(buildTown(T, piece)); }, sync, update, render, burst, shake, popBalloon, popFx, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
   function textSprite(text, color, round) {

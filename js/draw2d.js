@@ -1,6 +1,6 @@
 // Drawing for Paper Lift: sky, parallax scenery, updrafts, balloons, paper planes and little effects.
 // Everything is drawn with plain canvas shapes, so the look is all ours and needs no art files.
-import { PLAYER_COLORS } from './data.js?v=1798514538';
+import { PLAYER_COLORS } from './data.js?v=1798515055';
 
 const TAU = Math.PI * 2;
 const hash = n => { n = (n | 0) * 374761393; n = (n ^ (n >>> 13)) * 1274126177; return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };

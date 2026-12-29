@@ -1,8 +1,8 @@
 // Flight model and world for Paper Lift, in 3D. Pure logic: no drawing, no DOM, so it runs in tests.
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
-import { planeStats } from './data.js?v=1798514538';
-import { hitBuilding, townDrafts } from './town.js?v=1798514538';
+import { planeStats } from './data.js?v=1798515055';
+import { hitBuilding, townDrafts } from './town.js?v=1798515055';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
@@ -89,7 +89,9 @@ export function liftAt(w, x, y, z) {
     const dx = x - d.x, dz = z - d.z; if (Math.abs(dx) > d.r || Math.abs(dz) > d.r) continue;
     const rr = (dx * dx + dz * dz) / (d.r * d.r); if (rr >= 1 || y < d.base - 1) continue;
     const vert = y <= d.top ? 1 : Math.max(0, 1 - (y - d.top) / 10);
-    up += d.str * (1 - rr) ** 1.2 * vert;
+    // a hard-edged column: nearly full push across its core, falling off fast only at the rim
+    const core = rr < 0.72 ? 1 : (1 - rr) / 0.28;
+    up += d.str * 1.12 * core * core * (2 - core) * vert;
   }
   if (y > CEIL) up *= Math.max(0, 1 - (y - CEIL) / 40);
   return up;
@@ -108,7 +110,7 @@ export function makePlane(seat, planeId, upgrades, spot) {
     state: 'hold', charge: 0, power: 0, held: false, holdT: 0, launchY: spot.h, z0: z,
     puffs: st.puffs, boostT: 0, boosts: 0,
     dist: 0, maxY: spot.h, balloons: 0, rides: 0, streak: 0, bestStreak: 0, lastDraft: null, leftT: 99, climbed: 0,
-    inLift: 0, airT: 0, drafting: false, perfect: false, trail: [], doneT: 0,
+    inLift: 0, kickT: 0, kickS: 0, curDraft: null, used: {}, airT: 0, drafting: false, perfect: false, trail: [], doneT: 0,
   };
 }
 export const forward = p => [Math.cos(p.psi) * Math.cos(p.th), Math.sin(p.th), Math.sin(p.psi) * Math.cos(p.th)];
@@ -146,7 +148,9 @@ export function stepPlane(p, inp, w, dt, team, ev) {
   const vStall = st.trim * 0.55 * (1 - 0.12 * st.clip);
   let liftMul = c >= 0 ? 1 + 0.85 * c : 1 + 1.15 * c;
   if (v < vStall) liftMul *= (v / vStall) ** 2;
-  let dragMul = 1 + 0.9 * c * c + (c < 0 ? 0 : 0.25 * c) + Math.abs(p.bank) * 0.35;
+  // nose down is clean and fast, so a dive builds speed you can spend on a climb
+  let dragMul = (c < 0 ? 1 + 0.2 * c * c : 1 + 0.9 * c * c + 0.25 * c) + Math.abs(p.bank) * 0.35;
+  if (p.th < -0.15) dragMul *= 0.85;
   if (p.drafting) dragMul *= 0.62;
   // banked lift turns you; only its upright part holds you up, so tight turns sink faster
   const cb = Math.cos(p.bank);
@@ -157,8 +161,14 @@ export function stepPlane(p, inp, w, dt, team, ev) {
   p.psi = wrap(p.psi + (G * Math.tan(clamp(p.bank, -1.1, 1.1)) / Math.max(v, 8)) * 1.6 * Math.min(1, liftMul + 0.3) * dt);
   let dv = -G * Math.sin(p.th) - dragK * v * v * dragMul;
   if (p.boostT > 0) { p.boostT -= dt; dv += 15; }
-  const up = liftAt(w, p.x, p.y, p.z) * st.grip;
-  p.v = clamp(v + (dv + up * 0.06) * dt, 1.2, st.trim * 2.6);
+  let up = liftAt(w, p.x, p.y, p.z) * st.grip;
+  // the jolt of hitting a column: a hard shove up for a moment, on top of its steady lift
+  if (p.kickT > 0) { up += p.kickS * (p.kickT / 0.45); p.kickT -= dt; }
+  // a column you've ridden a while starts to give out, so you have to move on to the next one
+  if (p.curDraft) { const u = (p.used[p.curDraft.id] || 0) + dt; p.used[p.curDraft.id] = u; up *= Math.max(0.3, Math.min(1, 1 - (u - 7) / 12)); }
+  // after about four minutes aloft the air cools and the columns weaken, so even the best flight comes down
+  if (p.airT > 240) up *= Math.max(0.35, 1 - (p.airT - 240) / 200);
+  p.v = clamp(v + (dv + up * 0.08) * dt, 1.2, st.trim * 3.2);
   const ch = Math.cos(p.th);
   p.x += p.v * ch * Math.cos(p.psi) * dt;
   p.z += p.v * ch * Math.sin(p.psi) * dt;
@@ -170,6 +180,9 @@ export function stepPlane(p, inp, w, dt, team, ev) {
   p.dist = Math.max(p.dist, Math.hypot(p.x, p.z - p.z0));
 
   const d = up > 0.6 ? draftAt(w, p.x, p.y, p.z) : null;
+  const inCol = up > 0.3 ? (d || draftAt(w, p.x, p.y, p.z)) : null;
+  if (inCol && !p.curDraft) { p.kickT = 0.45; p.kickS = inCol.str * 1.5; p.th = Math.min(p.th + 0.14, 0.9); ev.push({ t: 'kick', seat: p.seat, x: p.x, y: p.y, z: p.z }); }
+  p.curDraft = inCol;
   if (d && d !== p.lastDraft) {
     p.streak = p.leftT < 5 ? p.streak + 1 : 1; p.bestStreak = Math.max(p.bestStreak, p.streak);
     p.rides++; p.lastDraft = d; ev.push({ t: 'ride', seat: p.seat, streak: p.streak, x: p.x, y: p.y, z: p.z, kind: d.kind });
