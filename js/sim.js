@@ -1,8 +1,8 @@
 // Flight model and world for Paper Lift, in 3D. Pure logic: no drawing, no DOM, so it runs in tests.
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
-import { planeStats } from './data.js?v=1798512801';
-import { hitBuilding, townDrafts } from './town.js?v=1798512801';
+import { planeStats } from './data.js?v=1798512968';
+import { hitBuilding, townDrafts } from './town.js?v=1798512968';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
@@ -240,6 +240,11 @@ export function autopilot(p, w, skill = 1) {
       const score = dist * (1 + ang); if (score < bs) { bs = score; best = q; }
     }
     if (best) steer = clamp(wrap(Math.atan2(best.z - p.z, best.x - p.x) - p.psi) * 1.6 * skill, -1, 1);
+  }
+  // in a real town, look ahead and turn away from walls
+  if (w.town) {
+    const probe = (a, dist) => hitBuilding(w.town, p.x + Math.cos(p.psi + a) * dist, p.y + Math.sin(p.th) * dist - 0.5, p.z + Math.sin(p.psi + a) * dist);
+    if (probe(0, 9) || probe(0, 16)) { const l = probe(-0.7, 12), r = probe(0.7, 12); steer = l && !r ? 1 : !l && r ? -1 : (p.seat % 2 ? 1 : -1); pitch = Math.max(pitch, 0.5); }
   }
   let boost = p.boosts;
   if (p.puffs > 0 && p.v < p.st.trim * 0.6 && up < 0.5) boost++;

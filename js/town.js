@@ -72,7 +72,6 @@ export function shapeTown(map, { clear = 14 } = {}) {
       let pts = w.pts.slice(0, -1); if (pts.length < 3) continue;
       const area = Math.abs(polyArea(pts)); if (area < 6) continue;
       if (polyArea(pts) < 0) pts = pts.reverse(); // keep one winding
-      if (pts.some(([x, z]) => Math.hypot(x, z) < clear)) continue;
       const seed = Math.round(pts[0][0] * 7 + pts[0][1] * 13);
       let h = num(t.height);
       if (!(h > 0)) { const lv = num(t['building:levels']); h = lv > 0 ? lv * 3.2 + 1.2 : (BUILDING_H[t.building] || 7) * (0.85 + hash(seed) * 0.35); }
@@ -82,8 +81,8 @@ export function shapeTown(map, { clear = 14 } = {}) {
       const b = { id: T.buildings.length, pts, h, minH, area, kind: t.building, wall: safeColor(t['building:colour']) || WALLS[(hash(seed) * WALLS.length) | 0], roof: safeColor(t['roof:colour']) || ROOFS[(hash(seed + 1) * ROOFS.length) | 0], seed };
       let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9; for (const [x, z] of pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z); }
       b.box = [mnx, mnz, mxx, mxz]; b.cx = (mnx + mxx) / 2; b.cz = (mnz + mxz) / 2;
+      b.style = h < 11 && area < 450 ? 'house' : 'block';
       T.buildings.push(b); T.maxH = Math.max(T.maxH, h);
-      for (let i = Math.floor(mnx / T.cell); i <= Math.floor(mxx / T.cell); i++) for (let j = Math.floor(mnz / T.cell); j <= Math.floor(mxz / T.cell); j++) { const k = i + ',' + j; if (!T.grid.has(k)) T.grid.set(k, []); T.grid.get(k).push(b); }
     } else if (t.highway) {
       T.roads.push({ pts: w.pts, w: ROAD_W[t.highway] || 6, kind: t.highway });
     } else if (closed) {
@@ -92,6 +91,20 @@ export function shapeTown(map, { clear = 14 } = {}) {
       T.areas.push({ pts: polyArea(pts) < 0 ? pts.reverse() : pts, kind, area: Math.abs(polyArea(pts)) });
     }
   }
+  // throw from the tallest roof near the middle of town: move everything so that roof's middle is the launch spot
+  const near = T.buildings.filter(b => Math.hypot(b.cx, b.cz) < 160 && b.area > 120 && b.minH === 0).sort((a, b) => b.h - a.h)[0];
+  T.launchH = 0;
+  if (near) {
+    const ox = near.cx, oz = near.cz, mv = p => { p[0] = Math.round((p[0] - ox) * 10) / 10; p[1] = Math.round((p[1] - oz) * 10) / 10; };
+    for (const b of T.buildings) { if (!b._moved) { b.pts.forEach(mv); b.box = [b.box[0] - ox, b.box[1] - oz, b.box[2] - ox, b.box[3] - oz]; b.cx -= ox; b.cz -= oz; b._moved = true; } }
+    for (const r of T.roads) r.pts = r.pts.map(p => [p[0] - ox, p[1] - oz]);
+    for (const a of T.areas) a.pts = a.pts.map(p => [p[0] - ox, p[1] - oz]);
+    near.launch = true; T.launchH = near.h; T.shift = [ox, oz];
+  }
+  // keep the space around the launch spot free of anything taller than the launch itself
+  T.buildings = T.buildings.filter(b => b.launch || !b.pts.some(([x, z]) => Math.hypot(x, z) < clear) || b.h < T.launchH - 2);
+  T.buildings.forEach((b, i) => { b.id = i; const [mnx, mnz, mxx, mxz] = b.box;
+    for (let i2 = Math.floor(mnx / T.cell); i2 <= Math.floor(mxx / T.cell); i2++) for (let j = Math.floor(mnz / T.cell); j <= Math.floor(mxz / T.cell); j++) { const k = i2 + ',' + j; if (!T.grid.has(k)) T.grid.set(k, []); T.grid.get(k).push(b); } });
   return T;
 }
 function safeColor(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim()) ? c.trim() : null; }

@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798512801';
-import { PLAYER_COLORS } from './data.js?v=1798512801';
-import { inPoly } from './town.js?v=1798512801';
+import * as THREE from '../vendor/three.module.min.js?v=1798512968';
+import { PLAYER_COLORS } from './data.js?v=1798512968';
+import { inPoly } from './town.js?v=1798512968';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -99,7 +99,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     groundTex.repeat.set(2400 / TILE, 2400 / TILE);
     ground.material.map = groundTex; ground.material.needsUpdate = true;
     if (launch) { scene.remove(launch); disposeGroup(launch); }
-    launch = makeLaunch(sp); scene.add(launch);
+    launch = sp.onRoof ? makeRoofDeck(sp) : makeLaunch(sp); scene.add(launch);
     if (townGroup) { scene.remove(townGroup); disposeGroup(townGroup, true); townGroup = null; }
     if (town) { townGroup = buildTown(town); scene.add(townGroup); }
   }
@@ -115,13 +115,23 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(36, 36, 8, 30);
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(26, 92, 76, 5);
   }, true);
+  // houses: siding, one smaller window per bay, a darker band at the foot
+  const houseTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,.09)'; for (let y = 4; y < h; y += 10) g.fillRect(0, y, w, 2);
+    g.fillStyle = '#ffffff'; g.fillRect(40, 34, 48, 48); g.fillStyle = '#6f8aa6'; g.fillRect(44, 38, 40, 40);
+    g.fillStyle = '#ffffff'; g.fillRect(62, 38, 4, 40); g.fillRect(44, 56, 40, 4);
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(46, 40, 6, 14);
+  }, true);
   const roofTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }, true);
   function buildTown(T) {
     const grp = new THREE.Group(), col = new THREE.Color();
     // walls
-    const P = [], N = [], U = [], C = [];
+    let P = [], N = [], U = [], C = [];
     const quad = (a, b, c, d, n, uv, color) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) { N.push(...n); C.push(color.r, color.g, color.b); } U.push(...uv[0], ...uv[1], ...uv[2], ...uv[0], ...uv[2], ...uv[3]); };
+    const P2 = [], N2 = [], U2 = [], C2 = [], keep = [P, N, U, C];
     for (const b of T.buildings) {
+      if (b.style === 'house') { P = P2; N = N2; U = U2; C = C2; } else { [P, N, U, C] = keep; }
       col.set(b.wall); const c2 = col.clone(); let run = 0;
       for (let i = 0; i < b.pts.length; i++) {
         const [x0, z0] = b.pts[i], [x1, z1] = b.pts[(i + 1) % b.pts.length], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) continue;
@@ -130,10 +140,13 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         quad([x0, b.minH, z0], [x1, b.minH, z1], [x1, b.h, z1], [x0, b.h, z0], [nx, 0, nz], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], c2);
       }
     }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-    wg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); wg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); wg.userData.own = true;
-    grp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ map: facadeTex, vertexColors: true, side: THREE.DoubleSide })));
+    for (const [pp, nn, uu, cc, tex] of [[...keep, facadeTex], [P2, N2, U2, C2, houseTex]]) {
+      if (!pp.length) continue;
+      const wg = new THREE.BufferGeometry();
+      wg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
+      wg.setAttribute('uv', new THREE.Float32BufferAttribute(uu, 2)); wg.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3)); wg.userData.own = true;
+      grp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide })));
+    }
     // roofs and open areas, all flat polygons
     const flat = (list) => {
       const p = [], c = [], uv = [];
@@ -280,6 +293,15 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const sg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -b.r * 1.1, 0), new THREE.Vector3(0.3, -b.r * 2.2, 0), new THREE.Vector3(0, -b.r * 3.4, 0)]);
     g.add(new THREE.Line(sg, new THREE.LineBasicMaterial({ color: '#555555' })));
     g.userData = { kind: 'balloon', b };
+    return g;
+  }
+  // over a real town the throw is from a rooftop: a little deck with a railing and a windsock
+  function makeRoofDeck(sp) {
+    const g = new THREE.Group(), H = sp.h;
+    const add = (geom, color, sx, sy, sz, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geom, mat(color)); m.scale.set(sx, sy, sz); m.position.set(x, y, z); g.add(m); return m; };
+    add(geo.box, '#c9a47a', 5, 0.25, 9, -2.5, H + 0.12, 0);
+    for (const z of [-4.4, 4.4]) add(geo.box, '#e9eef6', 5, 0.12, 0.12, -2.5, H + 1.1, z);
+    add(geo.cyl, '#d9d9d9', 0.1, 4, 0.1, -4.5, H + 2, -4.2); add(geo.cone, '#ff6b5e', 0.7, 2, 0.7, -4.5, H + 3.6, -3.4).rotation.x = Math.PI / 2;
     return g;
   }
   function makeLaunch(sp) {

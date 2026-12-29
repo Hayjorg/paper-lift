@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798512801';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798512801';
-import { createScene } from './scene.js?v=1798512801';
-import { drawPlaneShape } from './draw2d.js?v=1798512801';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798512801';
-import { load, save } from './save.js?v=1798512801';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798512801';
-import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798512801';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798512968';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt } from './sim.js?v=1798512968';
+import { createScene } from './scene.js?v=1798512968';
+import { drawPlaneShape } from './draw2d.js?v=1798512968';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798512968';
+import { load, save } from './save.js?v=1798512968';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798512968';
+import { geocode, fetchTown, shapeTown, cacheKey } from './town.js?v=1798512968';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -129,11 +129,12 @@ function inputFor(ctl) {
 }
 
 /* ---------- flow ---------- */
-function newWorld(spot, seed) { const w = makeWorld(spot, seed, town); if (V.spotKey !== spot.id + '|' + (town ? town.lat : '')) { V.setSpot(spot, town); V.spotKey = spot.id + '|' + (town ? town.lat : ''); } else V.sync({ added: [], removed: [] }); clearWorldObjs(); V.clearPlanes(); V.resetCams(); return w; }
+const spotFor = sp => town && town.launchH > 0 ? Object.assign({}, sp, { h: Math.max(sp.h, Math.round(town.launchH * 10) / 10), onRoof: town.launchH >= sp.h }) : sp;
+function newWorld(spot, seed) { const w = makeWorld(spot, seed, town); if (V.spotKey !== spot.id + '|' + spot.h + '|' + (town ? town.lat : '')) { V.setSpot(spot, town); V.spotKey = spot.id + '|' + spot.h + '|' + (town ? town.lat : ''); } else V.sync({ added: [], removed: [] }); clearWorldObjs(); V.clearPlanes(); V.resetCams(); return w; }
 function clearWorldObjs() { for (const [id, o] of V.objs) { V.scene.remove(o); } V.objs.clear(); }
 function startFlight() {
   unlock();
-  G.spot = spotOf(S.spot); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1);
+  G.spot = spotFor(spotOf(S.spot)); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1);
   G.seats = activeSeats();
   G.planes = G.seats.map((ctl, i) => { const p = makePlane(i, S.plane, S.up, G.spot); p.ctl = ctl; p.boosts = inputFor(ctl).boost | 0; return p; });
   G.mode = 'ready'; G.time = 0; G.endT = 0; G.paused = false; G.flyT = 0; demo = null;
@@ -216,7 +217,7 @@ function onEvent(e) {
 let demo = null;
 function demoTick(dt) {
   if (!demo || demo.p.state === 'done' || demo.t > 40) {
-    const spot = spotOf(S.spot); demo = { spot, w: newWorld(spot, (Math.random() * 1e6) | 1), p: makePlane(0, S.plane, S.up, spot), t: 0 };
+    const spot = spotFor(spotOf(S.spot)); demo = { spot, w: newWorld(spot, (Math.random() * 1e6) | 1), p: makePlane(0, S.plane, S.up, spot), t: 0 };
   }
   demo.t += dt;
   const ev = []; stepPlane(demo.p, autopilot(demo.p, demo.w, 1), demo.w, dt, [demo.p], ev);
