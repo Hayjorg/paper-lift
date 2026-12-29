@@ -37,3 +37,17 @@ export function pointer() {
   o.stop = () => { removeEventListener('deviceorientation', onOri); try { sensor && sensor.stop(); } catch (e) {} };
   return o;
 }
+
+// Ask the phone to stop turning the screen while you play: full screen, then lock to how it is held now
+// (or to upright / sideways if you picked one). Phones that don't allow it just carry on unlocked.
+export async function lockScreen(hold = 'auto') {
+  try {
+    const el = document.documentElement;
+    const standalone = typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches;
+    if (!standalone && !document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    const so = screen.orientation; if (!so || !so.lock) return false;
+    const type = hold === 'upright' ? 'portrait-primary' : hold === 'sideways' ? 'landscape-primary' : hold === 'sideways2' ? 'landscape-secondary' : so.type;
+    await so.lock(type);
+    return true;
+  } catch (e) { return false; }
+}

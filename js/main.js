@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798519007';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798519007';
-import { createScene } from './scene.js?v=1798519007';
-import { drawPlaneShape } from './draw2d.js?v=1798519007';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798519007';
-import { load, save } from './save.js?v=1798519007';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798519007';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798519007';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798519007';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798519109';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798519109';
+import { createScene } from './scene.js?v=1798519109';
+import { drawPlaneShape } from './planeicon.js?v=1798519109';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798519109';
+import { load, save } from './save.js?v=1798519109';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798519109';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798519109';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798519109';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -270,7 +270,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798519007', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798519109', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -350,8 +350,7 @@ function stopTrip() {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function journeyTick(dt) {
   const J = G.journey, lead = G.planes[0]; if (!lead) return;
-  if (!J.arrived) for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
-  else for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
+  for (const p of G.planes) stepJourney(p, inputFor(p.ctl), J, dt);
   tripT += dt; if (tripT < 0.5) return; tripT = 0;
   const here = toLatLon(J.anchor, lead.x, lead.z);
   const aim = J.route && !J.arrived ? routeAim(J.route, here, Math.max(300, Math.min(1500, J.speed * 5))) : null;

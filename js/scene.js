@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798519007';
-import { PLAYER_COLORS } from './data.js?v=1798519007';
-import { inPoly, hitBuilding } from './town.js?v=1798519007';
+import * as THREE from '../vendor/three.module.min.js?v=1798519109';
+import { PLAYER_COLORS } from './data.js?v=1798519109';
+import { inPoly, hitBuilding } from './town.js?v=1798519109';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -624,7 +624,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   }
 
   /* ---------- road trips: map tiles for ground, day and night, birds ---------- */
-  let jOn = false; const jTiles = new Map(), loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
+  let jOn = false; const jTiles = new Map();
   const tileMat = new Map(); let night = 0;
   const starGeo = new THREE.BufferGeometry(), sp3 = [];
   for (let i = 0; i < 900; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 850, y = Math.abs(u); sp3.push(Math.sqrt(1 - y * y) * Math.cos(a) * r, y * r, Math.sqrt(1 - y * y) * Math.sin(a) * r); }
