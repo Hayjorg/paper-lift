@@ -3,6 +3,7 @@
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
 import * as THREE from '../vendor/three.module.min.js';
 import { PLAYER_COLORS } from './data.js';
+import { inPoly } from './town.js';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -76,8 +77,10 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
   const objs = new Map(); // world item id -> Object3D
   let theme = THEMES.yard, spot = null, launch = null;
 
-  function setSpot(sp) {
+  function setSpot(sp, town = null) {
     spot = sp; theme = THEMES[sp.theme] || THEMES.yard;
+    // over a real town the ground is land, whatever the launch spot's own look
+    if (town) theme = Object.assign({}, theme, { ground: '#86b465', ground2: '#79a85a', water: false, prop: theme.prop === 'city' ? 'town' : theme.prop });
     for (const [id, o] of objs) { scene.remove(o); disposeGroup(o); } objs.clear();
     const top = new THREE.Color(theme.top), hor = new THREE.Color(theme.horizon), pos = skyGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) { const f = Math.max(0, pos.getY(i) / 900); const c = hor.clone().lerp(top, Math.pow(f, 0.6)); skyCol.set([c.r, c.g, c.b], i * 3); }
@@ -97,6 +100,97 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     ground.material.map = groundTex; ground.material.needsUpdate = true;
     if (launch) { scene.remove(launch); disposeGroup(launch); }
     launch = makeLaunch(sp); scene.add(launch);
+    if (townGroup) { scene.remove(townGroup); disposeGroup(townGroup, true); townGroup = null; }
+    if (town) { townGroup = buildTown(town); scene.add(townGroup); }
+  }
+
+  /* ---------- a real town ---------- */
+  let townGroup = null;
+  // one window bay, 4 m wide and 3.2 m tall; the wall's own color tints it
+  const facadeTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(0,0,0,.06)'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 1);
+    g.fillStyle = '#5d7590'; g.fillRect(30, 30, 68, 60);
+    g.fillStyle = '#8fb0cc'; g.fillRect(34, 34, 28, 52); g.fillStyle = '#7d9dba'; g.fillRect(66, 34, 28, 52);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(36, 36, 8, 30);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(26, 92, 76, 5);
+  }, true);
+  const roofTex = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 3, 3); } }, true);
+  function buildTown(T) {
+    const grp = new THREE.Group(), col = new THREE.Color();
+    // walls
+    const P = [], N = [], U = [], C = [];
+    const quad = (a, b, c, d, n, uv, color) => { for (const v of [a, b, c, a, c, d]) P.push(...v); for (let i = 0; i < 6; i++) { N.push(...n); C.push(color.r, color.g, color.b); } U.push(...uv[0], ...uv[1], ...uv[2], ...uv[0], ...uv[2], ...uv[3]); };
+    for (const b of T.buildings) {
+      col.set(b.wall); const c2 = col.clone(); let run = 0;
+      for (let i = 0; i < b.pts.length; i++) {
+        const [x0, z0] = b.pts[i], [x1, z1] = b.pts[(i + 1) % b.pts.length], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) continue;
+        const nx = (z1 - z0) / L, nz = -(x1 - x0) / L; // outward for counter-clockwise rings in x/z as stored
+        const u0 = run / 4, u1 = (run + L) / 4, v0 = b.minH / 3.2, v1 = b.h / 3.2; run += L;
+        quad([x0, b.minH, z0], [x1, b.minH, z1], [x1, b.h, z1], [x0, b.h, z0], [nx, 0, nz], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], c2);
+      }
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); wg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); wg.userData.own = true;
+    grp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ map: facadeTex, vertexColors: true, side: THREE.DoubleSide })));
+    // roofs and open areas, all flat polygons
+    const flat = (list) => {
+      const p = [], c = [], uv = [];
+      for (const { pts, y, color } of list) {
+        let tris; try { tris = THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []); } catch (e) { continue; }
+        col.set(color);
+        for (const t of tris) for (const k of t) { const [x, z] = pts[k]; p.push(x, y, z); c.push(col.r, col.g, col.b); uv.push(x / 6, z / 6); }
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals(); g.userData.own = true; return g;
+    };
+    grp.add(new THREE.Mesh(flat(T.buildings.map(b => ({ pts: b.pts, y: b.h, color: b.roof }))), new THREE.MeshLambertMaterial({ map: roofTex, vertexColors: true, side: THREE.DoubleSide })));
+    const AREA = { park: '#79c25e', wood: '#4f8f45', water: '#3d8fd6', parking: '#8d9099' };
+    grp.add(new THREE.Mesh(flat(T.areas.sort((a, b) => b.area - a.area).map((a, i) => ({ pts: a.pts, y: 0.02 + (a.kind === 'parking' ? 0.012 : a.kind === 'water' ? 0.008 : 0) + i * 0.00001, color: AREA[a.kind] }))), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
+    // streets as flat ribbons, with a pale line down the middle of the wide ones
+    const rp = [], rc = [], dark = new THREE.Color('#4a4e57'), lane = new THREE.Color('#e9e2c8');
+    const ribbon = (pts, w, y, c) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) continue;
+        const nx = -(z1 - z0) / L * w / 2, nz = (x1 - x0) / L * w / 2;
+        for (const v of [[x0 - nx, z0 - nz], [x1 - nx, z1 - nz], [x1 + nx, z1 + nz], [x0 - nx, z0 - nz], [x1 + nx, z1 + nz], [x0 + nx, z0 + nz]]) { rp.push(v[0], y, v[1]); rc.push(c.r, c.g, c.b); }
+      }
+    };
+    for (const r of T.roads) ribbon(r.pts, r.w, 0.05, dark);
+    for (const r of T.roads) if (r.w >= 8) ribbon(r.pts, 0.35, 0.06, lane);
+    const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); rg.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); rg.computeVertexNormals(); rg.userData.own = true;
+    grp.add(new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })));
+    // trees: along homey streets, and scattered in parks and woods
+    const trees = [];
+    let k = 0;
+    for (const r of T.roads) {
+      if (!['residential', 'living_street', 'tertiary', 'unclassified'].includes(r.kind)) continue;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const [x0, z0] = r.pts[i], [x1, z1] = r.pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
+        for (let s = 6; s < L; s += 16) { const f = s / L, nx = -(z1 - z0) / L, nz = (x1 - x0) / L, side = (k++ % 2 ? 1 : -1) * (r.w / 2 + 2.2); trees.push([x0 + (x1 - x0) * f + nx * side, z0 + (z1 - z0) * f + nz * side]); }
+      }
+    }
+    for (const a of T.areas) {
+      if (a.kind !== 'park' && a.kind !== 'wood') continue;
+      const n = Math.min(80, Math.floor(a.area / (a.kind === 'wood' ? 90 : 350)));
+      let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9; for (const [x, z] of a.pts) { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z); }
+      for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) { const x = mnx + Math.random() * (mxx - mnx), z = mnz + Math.random() * (mxz - mnz); if (inPoly(x, z, a.pts)) { trees.push([x, z]); i++; } }
+    }
+    // keep trees out of buildings and off the launch spot
+    const ok = trees.filter(([x, z]) => Math.hypot(x, z) > 12 && !T.buildings.some(b => x > b.box[0] - 1 && x < b.box[2] + 1 && z > b.box[1] - 1 && z < b.box[3] + 1 && inPoly(x, z, b.pts))).slice(0, 2500);
+    if (ok.length) {
+      const trunk = new THREE.InstancedMesh(geo.cyl, mat('#7a5a3a'), ok.length), crown = new THREE.InstancedMesh(geo.ball, new THREE.MeshLambertMaterial({ color: '#ffffff' }), ok.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), tc = new THREE.Color();
+      ok.forEach(([x, z], i) => {
+        const s = 0.8 + Math.random() * 0.7;
+        m4.compose(pv.set(x, 1.4 * s, z), q, sv.set(0.35 * s, 2.8 * s, 0.35 * s)); trunk.setMatrixAt(i, m4);
+        m4.compose(pv.set(x, 3.9 * s, z), q, sv.set(2.1 * s, 2.3 * s, 2.1 * s)); crown.setMatrixAt(i, m4);
+        crown.setColorAt(i, tc.set(['#5fa356', '#4e9448', '#6cad5a', '#3f7d3c'][i % 4]));
+      });
+      grp.add(trunk, crown);
+    }
+    return grp;
   }
 
   /* ---------- world items ---------- */
@@ -211,7 +305,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const tags = g.userData.tags; for (let i = 0; i < tags.length; i++) { const c = tags[i] === 2 ? col : tags[i] === 1 ? fold : paper; cols.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    const root = new THREE.Group(); root.add(mesh); root.rotation.order = 'YZX'; scene.add(root);
+    mesh.scale.setScalar(1.35); const root = new THREE.Group(); root.add(mesh); root.rotation.order = 'YZX'; scene.add(root);
     const shadow = new THREE.Mesh(geo.disc, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.25, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
     const N = 90, tp = new Float32Array(N * 3), tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setDrawRange(0, 0);
     const trail = new THREE.Points(tg, new THREE.PointsMaterial({ map: dotTex, color: col, size: 0.45, transparent: true, depthWrite: false, opacity: 0.8 })); scene.add(trail);
@@ -283,7 +377,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     planes.forEach((p, i) => {
       const c = camFor(i), cam = c.cam;
       const fx2 = Math.cos(p.psi), fz2 = Math.sin(p.psi);
-      const back = p.state === 'hold' ? 7 : 8.5, upOff = p.state === 'hold' ? 2.4 : 2.6 + Math.max(0, -p.th) * 3;
+      const back = p.state === 'hold' ? 5.5 : 6.2, upOff = p.state === 'hold' ? 1.8 : 1.7 + Math.max(0, -p.th) * 2.5;
       v3.set(p.x - fx2 * back, Math.max(1.2, p.y + upOff), p.z - fz2 * back);
       v4.set(p.x + fx2 * 10, p.y + Math.sin(p.th) * 6 + 0.6, p.z + fz2 * 10);
       if (!c.init) { cam.position.copy(v3); c.look.copy(v4); c.init = true; }
@@ -326,7 +420,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const [vx, vy, vw, vh] = view; return [vx + (v3.x + 1) / 2 * vw, H - (vy + (v3.y + 1) / 2 * vh)];
   }
 
-  return { renderer, scene, setSpot, sync, update, render, burst, shake, popBalloon, clearPlanes, resetCams, project, layout, camFor, objs };
+  return { renderer, scene, setSpot, townHas: () => !!townGroup, sync, update, render, burst, shake, popBalloon, clearPlanes, resetCams, project, layout, camFor, objs };
 
   /* ---------- helpers ---------- */
   function textSprite(text, color, round) {
@@ -371,6 +465,7 @@ function disposeGroup(o) {
   if (!o.traverse) return;
   o.traverse(m => {
     if (m.isPoints || m.isLine || (m.geometry && m.geometry.userData.own)) m.geometry.dispose();
+    if (m.isInstancedMesh) m.dispose();
     const mt = m.material; if (!mt || mt.userData.shared) return;
     if (mt.map && mt.map.userData.own) mt.map.dispose();
     mt.dispose();

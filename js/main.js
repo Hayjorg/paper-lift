@@ -6,6 +6,7 @@ import { drawPlaneShape } from './draw2d.js';
 import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js';
 import { load, save } from './save.js';
 import { joinRoom, canPair, makeCode } from './net.js';
+import { geocode, fetchTown, shapeTown, cacheKey } from './town.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -128,7 +129,8 @@ function inputFor(ctl) {
 }
 
 /* ---------- flow ---------- */
-function newWorld(spot, seed) { const w = makeWorld(spot, seed); V.setSpot(spot); V.clearPlanes(); V.resetCams(); return w; }
+function newWorld(spot, seed) { const w = makeWorld(spot, seed, town); if (V.spotKey !== spot.id + '|' + (town ? town.lat : '')) { V.setSpot(spot, town); V.spotKey = spot.id + '|' + (town ? town.lat : ''); } else V.sync({ added: [], removed: [] }); clearWorldObjs(); V.clearPlanes(); V.resetCams(); return w; }
+function clearWorldObjs() { for (const [id, o] of V.objs) { V.scene.remove(o); } V.objs.clear(); }
 function startFlight() {
   unlock();
   G.spot = spotOf(S.spot); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1);
@@ -206,7 +208,8 @@ function onEvent(e) {
   else if (e.t === 'empty') { sfx.empty(); say(e.seat, 'No puffs left. Pop a balloon!'); }
   else if (e.t === 'throw') { sfx.throw(e.perfect); if (e.perfect) say(e.seat, 'Perfect throw!', true); buzz(ctl, e.perfect ? 80 : 30); }
   else if (e.t === 'touch') { V.burst('dust', e.x, 0.3, e.z, G.spot.theme === 'sea' ? '#d8f1ff' : '#e9dcc0', 14); sfx.land(); buzz(ctl, 120); }
-  else if (e.t === 'land') say(e.seat, `Landed: ${Math.round(p.dist)} m`, true);
+  else if (e.t === 'crash') { V.burst('pop', e.x, e.y, e.z, '#fffdf6', 30); V.shake(e.seat, 0.6); sfx.land(); buzz(ctl, 220); say(e.seat, 'Smack! You hit a building', true); p.sayLock = now(); }
+  else if (e.t === 'land') { if (!(p.sayLock && now() - p.sayLock < 1500)) say(e.seat, `Landed: ${Math.round(p.dist)} m`, true); }
 }
 
 // title screen: a quiet demo flight behind the menu
@@ -267,6 +270,7 @@ function toast(msg) { const el = $('toast'); el.textContent = msg; el.hidden = f
 function hideAll() { for (const id of ['title', 'hangar', 'results', 'pause']) $(id).hidden = true; }
 function showTitle() {
   G.mode = 'title'; hideAll(); $('title').hidden = false; $('hud').hidden = true; $('hint').hidden = true;
+  townUI();
   const sp = spotOf(S.spot), pl = PLANES.find(p => p.id === S.plane);
   $('tSel').textContent = `${pl.name} from the ${sp.name}`;
   $('tScraps').textContent = S.scraps;
@@ -346,7 +350,32 @@ $('bReset').onclick = () => {
   S = Object.assign(load(), { scraps: 0, planes: ['dart'], plane: 'dart', spots: ['yard'], spot: 'yard', up: {}, best: {}, flights: 0, total: 0 }); save(S); demo = null; showTitle();
 };
 
-window.__paperLift = { G, S: () => S, startFlight, primary, openHangar, closeHangar, showTitle, inputFor, V, liftAt };
+/* ---------- real towns from map data ---------- */
+let town = null, townBusy = false;
+function townUI(msg) {
+  $('townState').textContent = msg || (town ? `Flying over ${S.town.name}. Map data © OpenStreetMap contributors.` : 'Type a town or address, and its real buildings and streets rise up around your launch spot.');
+  $('townClear').hidden = !town; $('osm').hidden = !town;
+  if (S.town && !$('townName').value) $('townName').value = S.town.q || '';
+}
+function loadCached(t) { try { const raw = localStorage.getItem(cacheKey(t.lat, t.lon)); if (raw) return JSON.parse(raw); } catch (e) {} return null; }
+async function loadTown(q) {
+  if (townBusy) return; townBusy = true; $('townLoad').disabled = true;
+  try {
+    townUI('Looking up ' + q + '…');
+    const g = await geocode(q);
+    let map = loadCached(g);
+    if (!map) { townUI(`Found ${g.name}. Loading its buildings and streets…`); map = await fetchTown(g.lat, g.lon); try { localStorage.setItem(cacheKey(g.lat, g.lon), JSON.stringify(map)); } catch (e) {} }
+    town = shapeTown(map); S.town = { q, name: g.name, lat: g.lat, lon: g.lon }; save(S); demo = null; V.spotKey = '';
+    townUI(`Loaded ${town.buildings.length} buildings in ${g.name}. Map data © OpenStreetMap contributors.`); sfx.buy();
+  } catch (e) { townUI(String(e && e.message || e).includes('fetch') ? "Couldn't reach the map servers. Real towns load on the GitHub Pages version of the game." : (e.message || 'Something went wrong loading that town.')); }
+  townBusy = false; $('townLoad').disabled = false;
+}
+$('townLoad').onclick = () => { const q = $('townName').value.trim(); if (q) loadTown(q); };
+$('townName').addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') { const q = $('townName').value.trim(); if (q) loadTown(q); } });
+$('townClear').onclick = () => { town = null; S.town = null; save(S); demo = null; V.spotKey = ''; townUI(); };
+if (S.town) { const m = loadCached(S.town); if (m) town = shapeTown(m); else loadTown(S.town.q || S.town.name); }
+
+window.__paperLift = { G, S: () => S, town: () => town, loadTown, startFlight, primary, openHangar, closeHangar, showTitle, inputFor, V, liftAt };
 setupPairing();
 showTitle();
 requestAnimationFrame(frame);

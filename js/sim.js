@@ -2,6 +2,7 @@
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
 import { planeStats } from './data.js';
+import { hitBuilding, townDrafts } from './town.js';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
@@ -17,19 +18,26 @@ const cellSeed = (seed, i, j) => (((seed * 73856093) ^ (i * 19349663) ^ (j * 834
 const BALLOON_COLORS = ['#ff5d73', '#ffb627', '#3ec1ff', '#7bd389', '#c78bff', '#ff8fd1'];
 
 /* ---------- world ---------- */
-export function makeWorld(spot, seed = 1) {
-  const w = { spot, seed, cells: new Map(), drafts: [], balloons: [], props: [], id: 0, added: [], removed: [] };
-  // a first updraft straight ahead, so every first flight can find one
+// town: an optional real town from town.js (shapeTown). Its buildings stand in the middle of the world,
+// its parking lots, big roofs and parks make the updrafts there, and the made-up world carries on around it.
+export function makeWorld(spot, seed = 1, town = null) {
+  const w = { spot, seed, town, cells: new Map(), drafts: [], balloons: [], props: [], id: 0, added: [], removed: [] };
   const r = rng(seed * 2654435761);
-  addDraft(w, 'start', 32 + r() * 10, (r() < 0.5 ? -1 : 1) * (11 + r() * 8), r, 1.1); // off to one side: steer to it
+  if (town) {
+    for (const t of townDrafts(town, r)) { const d = addDraft(w, 'town', t.x, t.z, r, t.boost, t.kind); d.r = t.r; d.base = t.base; d.top += t.base * 0.9; }
+    // balloons over the streets, at rooftop height and a bit above
+    for (const rd of town.roads) { if (r() > 0.18 || rd.pts.length < 2) continue; const k = (r() * (rd.pts.length - 1)) | 0, [x0, z0] = rd.pts[k], [x1, z1] = rd.pts[k + 1]; addBalloon(w, 'town', (x0 + x1) / 2, 5 + r() * (6 + spot.h * 0.4), (z0 + z1) / 2, r); }
+  }
+  // a first updraft straight ahead, so every first flight can find one
+  if (!town || !w.drafts.some(d => d.x > 15 && d.x < 70 && Math.abs(d.z) < 30)) addDraft(w, 'start', 32 + r() * 10, (r() < 0.5 ? -1 : 1) * (11 + r() * 8), r, 1.1); // off to one side: steer to it
   ensureCells(w, 0, 0);
   return w;
 }
 
-function addDraft(w, cell, x, z, r, boost = 1) {
+function addDraft(w, cell, x, z, r, boost = 1, kind = null) {
   const s = w.spot, dist = Math.hypot(x, z), fade = Math.max(0.35, 1 - dist / 1300);
-  const d = { id: w.id++, x, z, r: 8 + r() * 6, top: (14 + r() * 20) * s.top + s.h * 0.55, str: (2.4 + r() * 2.0) * s.lift * fade * boost,
-    kind: s.kinds[(r() * s.kinds.length) | 0], phase: r() * 6.28, cell };
+  const d = { id: w.id++, x, z, r: 8 + r() * 6, base: 0, top: (14 + r() * 20) * s.top + s.h * 0.55, str: (2.4 + r() * 2.0) * s.lift * fade * boost,
+    kind: kind || s.kinds[(r() * s.kinds.length) | 0], phase: r() * 6.28, cell };
   w.drafts.push(d); w.added.push(d);
   if (r() < 0.75 * s.balloons) addBalloon(w, cell, x + (r() - 0.5) * d.r, d.top - 2 - r() * 6, z + (r() - 0.5) * d.r, r);
   return d;
@@ -47,6 +55,7 @@ export function ensureCells(w, x, z, reach = 3) {
     const r = rng(cellSeed(w.seed, i, j)), cell = { key, i, j };
     w.cells.set(key, cell);
     const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL, dist = Math.hypot(cx, cz);
+    if (w.town && dist < w.town.radius + CELL * 0.3) continue; // the real town fills this part
     // scenery seeds (the renderer decides what they look like)
     const np = 2 + ((r() * 4) | 0);
     for (let k = 0; k < np; k++) w.props.push({ id: w.id++, cell: key, x: (i + r()) * CELL, z: (j + r()) * CELL, h: r(), rot: r() * 6.28 });
@@ -77,7 +86,7 @@ export function liftAt(w, x, y, z) {
   let up = 0;
   for (const d of w.drafts) {
     const dx = x - d.x, dz = z - d.z; if (Math.abs(dx) > d.r || Math.abs(dz) > d.r) continue;
-    const rr = (dx * dx + dz * dz) / (d.r * d.r); if (rr >= 1) continue;
+    const rr = (dx * dx + dz * dz) / (d.r * d.r); if (rr >= 1 || y < d.base - 1) continue;
     const vert = y <= d.top ? 1 : Math.max(0, 1 - (y - d.top) / 10);
     up += d.str * (1 - rr) ** 1.2 * vert;
   }
@@ -85,7 +94,7 @@ export function liftAt(w, x, y, z) {
   return up;
 }
 export function draftAt(w, x, y, z) {
-  for (const d of w.drafts) { const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz < d.r * d.r && y < d.top + 10) return d; }
+  for (const d of w.drafts) { const dx = x - d.x, dz = z - d.z; if (dx * dx + dz * dz < d.r * d.r && y < d.top + 10 && y > d.base - 1) return d; }
   return null;
 }
 
@@ -177,6 +186,8 @@ export function stepPlane(p, inp, w, dt, team, ev) {
       for (const q of team) if (q !== p && q.state === 'fly') q.puffs = Math.min(q.puffs + 1, q.st.puffs + 2);
     }
   }
+  // a real town's buildings are solid: fly into a wall and the flight is over
+  if (w.town && hitBuilding(w.town, p.x, p.y, p.z)) { p.state = 'done'; p.v = 0; p.crashed = true; ev.push({ t: 'crash', seat: p.seat, x: p.x, y: p.y, z: p.z }); ev.push({ t: 'land', seat: p.seat, x: p.x, z: p.z }); return; }
   if (p.y <= 0) { p.y = 0; p.state = 'skid'; p.v = Math.max(0, p.v * Math.cos(p.th) * 0.55); ev.push({ t: 'touch', seat: p.seat, x: p.x, z: p.z }); }
 }
 

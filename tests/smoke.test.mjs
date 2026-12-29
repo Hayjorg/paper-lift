@@ -85,6 +85,19 @@ t = 0; while (PL.G.mode !== 'results' && t < 240) { for (let i = 0; i < 60; i++)
 ok(PL.G.mode === 'results', `co-op flight ended after ${t} s: ${PL.G.planes.map(p => Math.round(p.dist) + ' m').join(', ')}`);
 ok(PL.G.results.coop > 0, 'co-op bonus ' + PL.G.results.coop);
 ok($('rRows').children.length === 3, 'three result rows');
+// a real town, with the map servers stubbed out
+const lat0 = 40, lon0 = -105, kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110574, ll = (x, z) => ({ lat: lat0 - z / kz, lon: lon0 + x / kx });
+const els = []; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i || j) els.push({ type: 'way', tags: { building: 'apartments' }, geometry: [ll(i * 50, j * 50), ll(i * 50 + 20, j * 50), ll(i * 50 + 20, j * 50 + 20), ll(i * 50, j * 50 + 20), ll(i * 50, j * 50)] });
+for (let i = -4; i <= 4; i++) els.push({ type: 'way', tags: { highway: 'residential' }, geometry: [ll(i * 50 - 15, -250), ll(i * 50 - 15, 250)] });
+globalThis.fetch = async (url) => ({ ok: true, json: async () => String(url).includes('nominatim') ? [{ lat: String(lat0), lon: String(lon0), display_name: 'Testville, Somewhere, Earth' }] : { elements: els } });
+PL.showTitle(); await PL.loadTown('Testville');
+ok(PL.town() && PL.town().buildings.length === 80, 'town loaded: ' + (PL.town() && PL.town().buildings.length) + ' buildings');
+ok(/Testville/.test($('townState').textContent) && !$('osm').hidden, 'town named, map credit shown');
+key('keydown', 'Enter'); step(0.5);
+ok(PL.V.townHas(), '3D town built');
+key('keydown', 'Space'); step(0.6); key('keyup', 'Space');
+t = 0; while (PL.G.mode !== 'results' && t < 120) { step(1); t++; }
+ok(PL.G.mode === 'results', 'town flight ended: ' + Math.round(PL.G.planes[0].dist) + ' m' + (PL.G.planes[0].crashed ? ', hit a building' : ''));
 ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
 console.log(fail ? `${fail} failed` : 'smoke ok');
 process.exit(fail ? 1 : 0);

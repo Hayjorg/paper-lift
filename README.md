@@ -30,7 +30,11 @@ Working name, not yet checked for conflicts.
 Need `jsdom` and `canvas` from npm somewhere; point `DEV` / `CANVAS_FROM` at that folder's package.json.
 ```
 node tests/balance.test.mjs
+node tests/town.test.mjs
 DEV=/path/package.json node tests/smoke.test.mjs
 DEV=/path/package.json node tests/phone.test.mjs
 
 ```
+
+## Real towns
+Type a town or address on the title screen. The game looks it up with OpenStreetMap's Nominatim, loads the buildings, streets, parks, water and parking lots within 700 m from the Overpass API, and builds them around the launch spot. Buildings are solid. Updrafts rise off parking lots, big roofs and parks. A loaded town is remembered in the browser. Map data © OpenStreetMap contributors (ODbL), credited on screen whenever a town is loaded. This needs the GitHub Pages version (the claude.ai preview can't reach the map servers).

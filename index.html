@@ -64,6 +64,10 @@ button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 .rrow{display:grid;grid-template-columns:1.4fr .8fr .8fr 1.4fr 1fr .7fr;gap:10px;align-items:baseline;background:#fff;border-radius:16px;padding:10px 14px;border-left:8px solid var(--c);margin:8px 0;font-size:clamp(16px,2.4vh,22px)}
 @media (max-width:760px){.rrow{grid-template-columns:1fr 1fr 1fr}}
 .rrow .sc{font-weight:800;color:#b07b00;text-align:right}
+#osm{position:fixed;right:8px;bottom:6px;font-size:12px;background:rgba(255,255,255,.8);padding:2px 8px;border-radius:8px}#osm a{color:inherit}
+.towncard{background:#eef4fb;border-radius:18px;padding:10px 12px;margin-top:10px;display:grid;gap:6px}
+.towncard input{font:inherit;font-size:17px;border:2px solid #b9cfe6;border-radius:12px;padding:6px 10px;min-width:0;flex:1 1 200px}
+.towncard button{font-size:17px}
 kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-weight:700}
 </style>
 </head>
@@ -72,6 +76,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 <div id="hud" hidden></div>
 <div id="hint" hidden></div>
 <div id="toast" hidden role="status"></div>
+<div id="osm" hidden>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</div>
 
 <section class="panel" id="title" hidden>
   <div class="box titlegrid">
@@ -80,8 +85,11 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
       <p style="margin-top:14px"><b id="tSel"></b><br><span id="tBest"></span><br>Scraps: <span class="scr" id="tScraps"></span></p>
       <div class="row" style="margin-top:14px"><button id="bFly">Fly!</button><button class="q" id="bHangar">Hangar</button></div>
       <p class="small" style="margin-top:12px">Keys: hold <kbd>Space</kbd> to wind up and let go to throw, arrows or <kbd>WASD</kbd> to steer, climb and dive, <kbd>Space</kbd> in the air to puff, <kbd>Enter</kbd> to fly, <kbd>H</kbd> for the hangar, <kbd>P</kbd> to pause. The mouse steers like a remote: point where you want to go. Gamepads work too.</p>
-      <p class="small">Updrafts are the glowing columns. Fly into one and circle inside it to climb. Tight turns sink, so keep circles smooth.</p>
+      <p class="small">Updrafts are the glowing columns. Fly into one and circle inside it to climb. Tight turns sink, so keep circles smooth. In a real town, updrafts rise off parking lots, big roofs and parks, and the buildings are solid.</p>
       <p class="small">Co-op: up to 4 players fly together. Fly just behind a friend to slip through the air, and a balloon anyone pops gives everyone a puff.</p>
+      <div class="towncard"><b>Fly over a real town</b>
+        <div class="row"><input id="townName" type="text" placeholder="Town, city or address" aria-label="Town to fly over" autocomplete="off"><button class="q" id="townLoad">Load town</button><button class="q" id="townClear" hidden>Made-up world</button></div>
+        <div class="small" id="townState"></div></div>
       <div class="row" style="margin-top:8px"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button></div>
     </div>
     <div class="pair" id="pairBox">
