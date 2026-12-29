@@ -50,9 +50,13 @@ export const sfx = {
   best() { [0, 4, 7, 12, 16].forEach((n, i) => setTimeout(() => tone(hz(n + 7), 0.3, 'triangle', 0.22), i * 90)); },
 };
 // Called every frame: speed sets the wind, rising air sets the whistle.
-export function ambience(speed, lift, dt) {
+let propO = null, propG = null;
+export function ambience(speed, lift, dt, prop = false) {
   if (!ac) return;
   const t = ac.currentTime;
+  // the propeller's buzz while it spins
+  if (!propO) { propO = ac.createOscillator(); propO.type = 'sawtooth'; propO.frequency.value = 70; propG = ac.createGain(); propG.gain.value = 0; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; propO.connect(f); f.connect(propG); propG.connect(master); propO.start(); }
+  propG.gain.setTargetAtTime(sfxOn && prop ? 0.07 : 0, t, 0.04); propO.frequency.setTargetAtTime(prop ? 95 + speed * 3 : 60, t, 0.15);
   windG.gain.setTargetAtTime(sfxOn ? Math.min(0.22, speed * 0.012) : 0, t, 0.1);
   windF.frequency.setTargetAtTime(300 + speed * 55, t, 0.1);
   whistleG.gain.setTargetAtTime(sfxOn && lift > 0.6 ? Math.min(0.06, lift * 0.01) : 0, t, 0.08);

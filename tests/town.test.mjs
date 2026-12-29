@@ -59,4 +59,17 @@ console.log(fail ? `${fail} failed` : 'town ok');
   addTownPiece(w3, piece);
   ok(w3.drafts.length > n0, 'the new stretch brings updrafts too');
 }
+
+// the rubber band propeller and free flying
+{
+  const fly = (up, prop, free, secs) => {
+    const w = makeWorld(SPOTS[0], 9, free ? T : null); w.free = free; const q = makePlane(0, 'dart', up, SPOTS[0]), e = [];
+    let t = 0, bonks = 0; while (t < secs && q.state !== 'done') { const inp = q.state === 'hold' ? { steer: 0, pitch: 0, throw: q.charge < 0.6, boost: 0 } : { steer: 0.15, pitch: prop ? 0.4 : 0, throw: false, boost: 0, prop }; stepPlane(q, inp, w, 1 / 120, [q], e); t += 1 / 120; }
+    return { q, bonks: e.filter(x => x.t === 'bonk').length, t };
+  };
+  const a = fly({}, false, false, 60), b = fly({ prop: 3 }, true, false, 60);
+  ok(b.q.maxY > a.q.maxY + 3 && b.q.wind < b.q.st.propMax, 'the propeller climbs while it has wind: ' + a.q.maxY.toFixed(0) + ' vs ' + b.q.maxY.toFixed(0) + ' m');
+  const f = fly({}, true, true, 180);
+  ok(f.q.state === 'fly' && f.q.hasProp, 'a free flight is still going after three minutes, with a propeller');
+}
 process.exit(fail ? 1 : 0);

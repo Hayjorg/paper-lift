@@ -1,12 +1,12 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798515055';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798515055';
-import { createScene } from './scene.js?v=1798515055';
-import { drawPlaneShape } from './draw2d.js?v=1798515055';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798515055';
-import { load, save } from './save.js?v=1798515055';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798515055';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798515055';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798516279';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798516279';
+import { createScene } from './scene.js?v=1798516279';
+import { drawPlaneShape } from './draw2d.js?v=1798516279';
+import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798516279';
+import { load, save } from './save.js?v=1798516279';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798516279';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798516279';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -35,8 +35,9 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 cv.addEventListener('pointermove', e => { mouse.x = e.clientX / W; mouse.y = e.clientY / H; mouse.used = now(); });
-cv.addEventListener('pointerdown', e => { unlock(); mouse.down = true; mouse.used = now(); localUsedT = now(); localBoost++; });
-addEventListener('pointerup', () => { mouse.down = false; });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => { unlock(); if (e.button === 2) { mouse.right = true; mouse.used = now(); return; } mouse.down = true; mouse.used = now(); localUsedT = now(); localBoost++; });
+addEventListener('pointerup', e => { if (e.button === 2) mouse.right = false; else mouse.down = false; });
 addEventListener('blur', () => { keys.clear(); mouse.down = false; if (G.mode === 'fly' || G.mode === 'ready') { G.paused = true; showPause(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (G.mode === 'fly' || G.mode === 'ready')) { G.paused = true; showPause(); } });
 
@@ -54,7 +55,7 @@ function readGamepads() {
     if (st && !p.prevStart) primary();
     if (b && !p.prevB && G.mode === 'hangar') closeHangar();
     if (Math.abs(p.pitch) + Math.abs(p.steer) > 0.3) p.used = now();
-    p.throw = a; p.prevA = a; p.prevStart = st; p.prevB = b;
+    p.prop = btn(1) || btn(7) || btn(5); p.throw = a; p.prevA = a; p.prevStart = st; p.prevB = b;
   }
 }
 function localInput() {
@@ -69,9 +70,9 @@ function localInput() {
     steer = clamp((mouse.x - cx) / (v[2] / W * 0.32), -1, 1); pitch = clamp((cy - mouse.y) / (v[3] / H * 0.32), -1, 1);
   }
   const g = pads.get(0);
-  let thr = keys.has('Space') || mouse.down, boost = localBoost;
-  if (g) { if (!pitch) pitch = g.pitch; if (!steer) steer = g.steer; thr = thr || g.throw; boost += g.boost; }
-  return { steer, pitch, throw: thr, boost };
+  let thr = keys.has('Space') || mouse.down, boost = localBoost, prop = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyE') || mouse.right;
+  if (g) { if (!pitch) pitch = g.pitch; if (!steer) steer = g.steer; thr = thr || g.throw; boost += g.boost; prop = prop || g.prop; }
+  return { steer, pitch, throw: thr, boost, prop };
 }
 // phones
 const phones = new Map(), phoneOrder = []; let room = null, code = '';
@@ -89,7 +90,7 @@ function setupPairing() {
 function tellPhones() {
   if (!room) return;
   const seats = G.seats.length ? G.seats : activeSeats();
-  room.send({ k: 'tv', mode: G.mode, paused: G.paused, seats, info: seats.map(id => { const p = G.planes.find(q => q.ctl === id); return p ? { st: p.state, puffs: p.puffs, dist: Math.round(p.dist) } : null; }) });
+  room.send({ k: 'tv', mode: G.mode, paused: G.paused, seats, info: seats.map(id => { const p = G.planes.find(q => q.ctl === id); return p ? { st: p.state, puffs: p.puffs, dist: Math.round(p.dist), prop: p.st.prop > 0 || G.free } : null; }), free: !!G.free, hasProp: (S.up.prop | 0) > 0 });
   pairState();
 }
 function onPad(m) {
@@ -98,7 +99,7 @@ function onPad(m) {
   if (m.k !== 'pad') return;
   let p = phones.get(m.id); const fresh = !p;
   if (!p) { p = { bs: m.bs | 0, go: m.go | 0, ps: m.ps | 0, hg: m.hg | 0 }; phones.set(m.id, p); }
-  p.pitch = clamp(+m.p || 0, -1, 1); p.steer = clamp(+m.s || 0, -1, 1); p.throw = !!m.th; p.last = now(); p.boost = m.bs | 0;
+  p.pitch = clamp(+m.p || 0, -1, 1); p.steer = clamp(+m.s || 0, -1, 1); p.throw = !!m.th; p.prop = !!m.pr; p.last = now(); p.boost = m.bs | 0;
   if ((m.go | 0) > p.go) primary(); p.go = m.go | 0;
   if ((m.ps | 0) > p.ps) togglePause(); p.ps = m.ps | 0;
   if ((m.hg | 0) > p.hg) { if (G.mode === 'hangar') closeHangar(); else if (G.mode === 'title' || G.mode === 'results') openHangar(); } p.hg = m.hg | 0;
@@ -123,18 +124,18 @@ function activeSeats() {
 }
 function inputFor(ctl) {
   if (ctl === 'local') return localInput();
-  if (ctl.startsWith('pad')) { const p = pads.get(+ctl.slice(3)); return p ? { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost } : { steer: 0, pitch: 0, throw: false, boost: 0 }; }
+  if (ctl.startsWith('pad')) { const p = pads.get(+ctl.slice(3)); return p ? { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost, prop: p.prop } : { steer: 0, pitch: 0, throw: false, boost: 0 }; }
   const p = phones.get(ctl); if (!p || now() - p.last > 3000) return { steer: 0, pitch: 0, throw: false, boost: p ? p.boost : 0 };
-  return { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost };
+  return { steer: p.steer, pitch: p.pitch, throw: p.throw, boost: p.boost, prop: p.prop };
 }
 
 /* ---------- flow ---------- */
 const spotFor = sp => town && town.launchH > 0 ? Object.assign({}, sp, { h: Math.max(sp.h, Math.round(town.launchH * 10) / 10), onRoof: town.launchH >= sp.h }) : sp;
 function newWorld(spot, seed) { const w = makeWorld(spot, seed, town); if (V.spotKey !== spot.id + '|' + spot.h + '|' + (town ? town.lat : '')) { V.setSpot(spot, town); V.spotKey = spot.id + '|' + spot.h + '|' + (town ? town.lat : ''); } else V.sync({ added: [], removed: [] }); clearWorldObjs(); V.clearPlanes(); V.resetCams(); return w; }
 function clearWorldObjs() { for (const [id, o] of V.objs) { V.scene.remove(o); } V.objs.clear(); }
-function startFlight() {
-  unlock();
-  G.spot = spotFor(spotOf(S.spot)); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1);
+function startFlight(free = false) {
+  unlock(); G.free = !!free;
+  G.spot = spotFor(spotOf(S.spot)); G.world = newWorld(G.spot, ((Date.now() & 0xffff) + S.flights * 7) || 1); G.world.free = G.free;
   G.seats = activeSeats();
   G.planes = G.seats.map((ctl, i) => { const p = makePlane(i, S.plane, S.up, G.spot); p.ctl = ctl; p.boosts = inputFor(ctl).boost | 0; return p; });
   G.mode = 'ready'; G.time = 0; G.endT = 0; G.paused = false; G.flyT = 0; demo = null;
@@ -142,6 +143,7 @@ function startFlight() {
   $('hint').innerHTML = G.planes.length > 1
     ? 'Everyone: hold your throw button to wind up, let go to throw. Point your phone where you want to fly. Tap again in the air to puff. Circle inside an updraft to climb.'
     : 'Hold <b>Space</b>, the mouse or the phone\'s big button to wind up, let go to throw. Steer with the <b>arrows</b>, the mouse or by pointing the phone. Circle inside an updraft to climb.';
+  if (G.free) $('hint').innerHTML = '<b>Free fly.</b> No scores and no crashes: explore your town as long as you like. Throw to start, hold <b>Prop</b> (Shift, right mouse button, or the phone\'s Prop button) to climb anywhere. Pause and pick Menu to stop.';
   hud();
 }
 function joinMidFlight(ctl) {
@@ -151,7 +153,7 @@ function joinMidFlight(ctl) {
 }
 function primary() {
   unlock();
-  if (G.mode === 'title' || G.mode === 'results') startFlight();
+  if (G.mode === 'title' || G.mode === 'results') startFlight(G.mode === 'results' && G.free);
   else if (G.mode === 'hangar') closeHangar();
   else if (G.paused) togglePause();
 }
@@ -226,6 +228,7 @@ function moreTown(planes) {
 function onEvent(e) {
   const p = G.planes[e.seat], ctl = p && p.ctl;
   if (e.t === 'pop') { V.popFx(e.x, e.y, e.z, e.color); V.shake(e.seat, 0.45); say(e.seat, G.planes.length > 1 ? '+1 puff for everyone' : '+1 puff'); sfx.pop(); buzz(ctl, 60); }
+  else if (e.t === 'bonk') { V.shake(e.seat, 0.4); sfx.empty(); buzz(ctl, 40); }
   else if (e.t === 'kick') { V.shake(e.seat, 0.3); sfx.gust(); buzz(ctl, 35); }
   else if (e.t === 'ride') { say(e.seat, e.streak > 1 ? `Updraft chain x${e.streak}!` : 'Updraft! Circle to climb', e.streak > 2); sfx.ride(e.streak); buzz(ctl, e.streak > 1 ? 50 : 30); }
   else if (e.t === 'boost') { V.burst('puff', e.x, e.y, e.z, '#ffffff', 12); sfx.puff(); buzz(ctl, 40); }
@@ -256,7 +259,7 @@ function render(dt) {
   G.views = V.render(flying, W, H);
   if (G.mode === 'ready' || G.mode === 'fly') {
     const live = G.planes.filter(p => p.state === 'fly');
-    ambience(live.length ? Math.max(...live.map(p => p.v)) : 0, live.length ? Math.max(...live.map(p => p.inLift)) : 0, dt);
+    ambience(live.length ? Math.max(...live.map(p => p.v)) : 0, live.length ? Math.max(...live.map(p => p.inLift)) : 0, dt, live.some(p => p.propOn));
     hud();
   } else ambience(0, 0, dt);
 }
@@ -278,12 +281,13 @@ function hud() {
   const multi = G.planes.length > 1;
   const html = G.planes.map((p, i) => {
     const v = G.views[i] || [0, 0, W, H], col = PLAYER_COLORS[p.seat];
-    const dots = '●'.repeat(Math.max(0, p.puffs)) + '○'.repeat(Math.max(0, p.st.puffs - p.puffs));
+    const dots = G.free ? 'free fly' : '●'.repeat(Math.max(0, p.puffs)) + '○'.repeat(Math.max(0, p.st.puffs - p.puffs));
+    const prop = p.st.propMax && !G.free ? `<span class="prop" title="Propeller wind"><i style="width:${Math.round(p.wind / p.st.propMax * 100)}%"></i></span>` : '';
     const msg = now() - sayT[i] < 1800 ? `<div class="say${sayBig[i] ? ' big' : ''}">${sayTxt[i]}</div>` : '';
     const lift = p.state === 'fly' && p.inLift > 0.6 ? `<span class="streak">rising ${p.inLift.toFixed(1)} m/s</span>` : '';
     const power = p.state === 'hold' && p.held ? `<div class="power"><i style="width:${Math.round(p.power * 100)}%;background:${p.power > 0.88 ? '#ffe14d' : p.power > 0.6 ? '#7ee081' : '#fff'}"></i></div>` : '';
     return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}">
-      <div class="chip"><b>${multi ? `P${p.seat + 1} ` : ''}${Math.round(p.dist)} m</b><span>height ${Math.round(p.y)} m</span><span class="puffs">${dots}</span>${lift}${p.streak > 1 && p.leftT < 5 ? `<span class="streak">chain x${p.streak}</span>` : ''}${p.drafting ? '<span class="streak">slipstream</span>' : ''}${p.state === 'fly' ? arrowTo(p) : ''}</div>
+      <div class="chip"><b>${multi ? `P${p.seat + 1} ` : ''}${Math.round(p.dist)} m</b><span>height ${Math.round(p.y)} m</span><span class="puffs">${dots}</span>${prop}${p.propOn ? '<span class="streak">prop</span>' : ''}${lift}${p.streak > 1 && p.leftT < 5 ? `<span class="streak">chain x${p.streak}</span>` : ''}${p.drafting ? '<span class="streak">slipstream</span>' : ''}${p.state === 'fly' ? arrowTo(p) : ''}</div>
       ${msg}${power}</div>`;
   }).join('') + (multi ? `<div class="chip team">Team ${Math.round(G.planes.reduce((a, p) => a + p.dist, 0))} m</div>` : '');
   if (html !== hudKey) { $('hud').innerHTML = html; hudKey = html; }
@@ -358,6 +362,7 @@ $('hangar').addEventListener('click', e => {
 
 /* ---------- buttons ---------- */
 $('bFly').onclick = () => { sfx.click(); startFlight(); };
+$('bFree').onclick = () => { sfx.click(); startFlight(true); };
 $('bHangar').onclick = () => { sfx.click(); openHangar(); };
 $('rAgain').onclick = () => { sfx.click(); startFlight(); };
 $('rHangar').onclick = () => { sfx.click(); openHangar(); };

@@ -36,6 +36,7 @@ export const UPGRADES = [
   { id: 'fins', name: 'Updraft Fins', costs: [90, 260, 600], blurb: 'Updrafts lift you 12% more per level.' },
   { id: 'puff', name: 'Extra Puff', costs: [150, 500], blurb: 'One more boost per flight.' },
   { id: 'clip', name: 'Paperclip Nose', costs: [120, 380], blurb: 'Steadier when slow, harder to stall.' },
+  { id: 'prop', name: 'Rubber Band Propeller', costs: [180, 450, 900], blurb: 'A propeller on the nose. Hold Prop (Shift on a keyboard) for a burst of speed whenever you like. Each level winds it tighter. Balloons and updrafts wind it back up.' },
 ];
 
 export const PLAYER_COLORS = ['#ff6b5e', '#18c6a4', '#ffbf2e', '#8f6bff'];
@@ -51,6 +52,8 @@ export function planeStats(planeId, up = {}) {
     puffs: p.puffs + (up.puff | 0),
     clip: up.clip | 0,
     snap: up.snap | 0,
+    prop: up.prop | 0,
+    propMax: up.prop ? 2 + 1.5 * up.prop : 0, // seconds of spin in a full wind
   };
 }
 

@@ -1,8 +1,8 @@
 // Flight model and world for Paper Lift, in 3D. Pure logic: no drawing, no DOM, so it runs in tests.
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
-import { planeStats } from './data.js?v=1798515055';
-import { hitBuilding, townDrafts } from './town.js?v=1798515055';
+import { planeStats } from './data.js?v=1798516279';
+import { hitBuilding, townDrafts } from './town.js?v=1798516279';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
@@ -110,6 +110,7 @@ export function makePlane(seat, planeId, upgrades, spot) {
     state: 'hold', charge: 0, power: 0, held: false, holdT: 0, launchY: spot.h, z0: z,
     puffs: st.puffs, boostT: 0, boosts: 0,
     dist: 0, maxY: spot.h, balloons: 0, rides: 0, streak: 0, bestStreak: 0, lastDraft: null, leftT: 99, climbed: 0,
+    wind: st.propMax, propOn: false, propSpin: 0,
     inLift: 0, kickT: 0, kickS: 0, curDraft: null, used: {}, airT: 0, drafting: false, perfect: false, trail: [], doneT: 0,
   };
 }
@@ -117,6 +118,7 @@ export const forward = p => [Math.cos(p.psi) * Math.cos(p.th), Math.sin(p.th), M
 
 // input: { steer: -1..1 (right +), pitch: -1..1 (up +), throw: bool held, boost: counter }
 export function stepPlane(p, inp, w, dt, team, ev) {
+  p.hasProp = p.st.prop > 0 || !!w.free;
   if (p.state === 'hold') {
     if (inp.throw) { p.held = true; p.charge += dt; p.power = 0.5 - 0.5 * Math.cos(p.charge * Math.PI * 2 / 1.4); }
     else if (p.held) launch(p, inp, ev);
@@ -138,6 +140,12 @@ export function stepPlane(p, inp, w, dt, team, ev) {
   if (b > p.boosts) { if (p.puffs > 0) { p.puffs--; p.boostT = 0.45; p.th = Math.min(p.th + 0.1, 0.7); ev.push({ t: 'boost', seat: p.seat, x: p.x, y: p.y, z: p.z }); } else ev.push({ t: 'empty', seat: p.seat }); }
   p.boosts = b;
 
+  // free flying: endless puffs and an endless wind on the propeller
+  if (w.free) { p.puffs = Math.max(p.puffs, st.puffs); p.wind = Math.max(p.wind, 1); }
+  const hasProp = st.prop > 0 || w.free;
+  p.propOn = hasProp && !!inp.prop && p.wind > 0;
+  if (p.propOn && !w.free) p.wind = Math.max(0, p.wind - dt);
+  p.propSpin += (p.propOn ? 60 : 4) * dt;
   const resp = 5 * st.agile * (1 + 0.15 * st.clip);
   p.c += (clamp(inp.pitch || 0, -1, 1) - p.c) * Math.min(1, resp * dt);
   p.s += (clamp(inp.steer || 0, -1, 1) - p.s) * Math.min(1, resp * dt);
@@ -161,13 +169,15 @@ export function stepPlane(p, inp, w, dt, team, ev) {
   p.psi = wrap(p.psi + (G * Math.tan(clamp(p.bank, -1.1, 1.1)) / Math.max(v, 8)) * 1.6 * Math.min(1, liftMul + 0.3) * dt);
   let dv = -G * Math.sin(p.th) - dragK * v * v * dragMul;
   if (p.boostT > 0) { p.boostT -= dt; dv += 15; }
+  // the propeller pulls hard, enough to climb on if you point the nose up
+  if (p.propOn) dv += 8 + 2 * (st.prop || 3);
   let up = liftAt(w, p.x, p.y, p.z) * st.grip;
   // the jolt of hitting a column: a hard shove up for a moment, on top of its steady lift
   if (p.kickT > 0) { up += p.kickS * (p.kickT / 0.45); p.kickT -= dt; }
   // a column you've ridden a while starts to give out, so you have to move on to the next one
   if (p.curDraft) { const u = (p.used[p.curDraft.id] || 0) + dt; p.used[p.curDraft.id] = u; up *= Math.max(0.3, Math.min(1, 1 - (u - 7) / 12)); }
   // after about four minutes aloft the air cools and the columns weaken, so even the best flight comes down
-  if (p.airT > 240) up *= Math.max(0.35, 1 - (p.airT - 240) / 200);
+  if (p.airT > 240 && !w.free) up *= Math.max(0.35, 1 - (p.airT - 240) / 200);
   p.v = clamp(v + (dv + up * 0.08) * dt, 1.2, st.trim * 3.2);
   const ch = Math.cos(p.th);
   p.x += p.v * ch * Math.cos(p.psi) * dt;
@@ -181,7 +191,7 @@ export function stepPlane(p, inp, w, dt, team, ev) {
 
   const d = up > 0.6 ? draftAt(w, p.x, p.y, p.z) : null;
   const inCol = up > 0.3 ? (d || draftAt(w, p.x, p.y, p.z)) : null;
-  if (inCol && !p.curDraft) { p.kickT = 0.45; p.kickS = inCol.str * 1.5; p.th = Math.min(p.th + 0.14, 0.9); ev.push({ t: 'kick', seat: p.seat, x: p.x, y: p.y, z: p.z }); }
+  if (inCol && !p.curDraft) { if (st.propMax) p.wind = Math.min(st.propMax, p.wind + 0.4); p.kickT = 0.45; p.kickS = inCol.str * 1.5; p.th = Math.min(p.th + 0.14, 0.9); ev.push({ t: 'kick', seat: p.seat, x: p.x, y: p.y, z: p.z }); }
   p.curDraft = inCol;
   if (d && d !== p.lastDraft) {
     p.streak = p.leftT < 5 ? p.streak + 1 : 1; p.bestStreak = Math.max(p.bestStreak, p.streak);
@@ -193,7 +203,7 @@ export function stepPlane(p, inp, w, dt, team, ev) {
     if (bl.popped || Math.abs(bl.x - p.x) > 4 || Math.abs(bl.z - p.z) > 4) continue;
     const by = bl.y + Math.sin(bl.bob + p.airT * 1.6) * 0.3;
     if (Math.hypot(bl.x - p.x, by - p.y, bl.z - p.z) < bl.r + 0.9) {
-      bl.popped = true; p.balloons++;
+      bl.popped = true; p.balloons++; if (st.propMax) p.wind = Math.min(st.propMax, p.wind + 1.0);
       p.v = Math.min(p.v + 4.5, st.trim * 2.4); p.th = Math.min(p.th + 0.28, 0.85);
       p.puffs = Math.min(p.puffs + 1, st.puffs + 2);
       ev.push({ t: 'pop', seat: p.seat, x: bl.x, y: by, z: bl.z, color: bl.color, id: bl.id });
@@ -201,6 +211,15 @@ export function stepPlane(p, inp, w, dt, team, ev) {
     }
   }
   // a real town's buildings are solid: fly into a wall and the flight is over
+  if (w.free) {
+    // nothing ends a free flight: bounce off walls, skim along the ground
+    if (w.town && hitBuilding(w.town, p.x, p.y, p.z)) {
+      const ch2 = Math.cos(p.th); p.x -= p.v * ch2 * Math.cos(p.psi) * dt * 3; p.z -= p.v * ch2 * Math.sin(p.psi) * dt * 3; p.y = y0;
+      p.psi = wrap(p.psi + Math.PI); p.v = Math.max(4, p.v * 0.5); p.th = 0.25; ev.push({ t: 'bonk', seat: p.seat, x: p.x, y: p.y, z: p.z });
+    }
+    if (p.y < 0.6) { p.y = 0.6; if (p.th < 0.05) p.th = 0.05; p.v = Math.max(p.v, 5); }
+    return;
+  }
   if (w.town && hitBuilding(w.town, p.x, p.y, p.z)) { p.state = 'done'; p.v = 0; p.crashed = true; ev.push({ t: 'crash', seat: p.seat, x: p.x, y: p.y, z: p.z }); ev.push({ t: 'land', seat: p.seat, x: p.x, z: p.z }); return; }
   if (p.y <= 0) { p.y = 0; p.state = 'skid'; p.v = Math.max(0, p.v * Math.cos(p.th) * 0.55); ev.push({ t: 'touch', seat: p.seat, x: p.x, z: p.z }); }
 }

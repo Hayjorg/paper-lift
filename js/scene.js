@@ -1,9 +1,9 @@
 // 3D drawing for Paper Lift with three.js: sky, ground, scenery, updraft columns, balloons,
 // paper planes, trails and little effects, and one chase camera per player (split screen in co-op).
 // Everything is built from simple shapes and small canvas textures, so the look is all ours.
-import * as THREE from '../vendor/three.module.min.js?v=1798515055';
-import { PLAYER_COLORS } from './data.js?v=1798515055';
-import { inPoly, hitBuilding } from './town.js?v=1798515055';
+import * as THREE from '../vendor/three.module.min.js?v=1798516279';
+import { PLAYER_COLORS } from './data.js?v=1798516279';
+import { inPoly, hitBuilding } from './town.js?v=1798516279';
 
 export const THEMES = {
   yard: { top: '#5fb4f2', horizon: '#dff4ff', fog: '#cfeafc', ground: '#78c25d', ground2: '#69b04f', sun: '#fff4c2', hemi: ['#ffffff', '#7fb36a'], prop: 'yard' },
@@ -444,7 +444,16 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
     const N = 90, tp = new Float32Array(N * 3), tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setDrawRange(0, 0);
     const trail = new THREE.Points(tg, new THREE.PointsMaterial({ map: dotTex, color: col, size: 0.45, transparent: true, depthWrite: false, opacity: 0.8 })); scene.add(trail);
     const marker = textSprite(String(p.seat + 1), PLAYER_COLORS[p.seat % 4], true); marker.scale.set(1.6, 1.6, 1); scene.add(marker);
-    o = { root, mesh, shadow, trail, tp, tg, N, marker, last: null }; planeObjs.set(p, o);
+    // the rubber band propeller: a balsa stick under the plane, a twisted band, a hub and two blades on the nose
+    const prop = new THREE.Group(), wood = new THREE.MeshLambertMaterial({ color: '#c9a273' });
+    const stick = new THREE.Mesh(geo.box, wood); stick.scale.set(2.5, 0.07, 0.07); stick.position.set(0.05, -0.42, 0); prop.add(stick);
+    const band = new THREE.Mesh(geo.box, new THREE.MeshLambertMaterial({ color: '#7a4a2a' })); band.scale.set(2.2, 0.05, 0.05); band.position.set(0.1, -0.52, 0); prop.add(band);
+    const hub = new THREE.Mesh(geo.box, new THREE.MeshLambertMaterial({ color: '#555b63' })); hub.scale.set(0.16, 0.14, 0.14); hub.position.set(1.42, -0.42, 0); prop.add(hub);
+    const blades = new THREE.Group(); blades.position.set(1.5, -0.42, 0);
+    for (const s of [1, -1]) { const bl = new THREE.Mesh(geo.box, wood); bl.scale.set(0.04, 0.62, 0.13); bl.position.set(0, s * 0.31, 0); bl.rotation.y = s * 0.35; blades.add(bl); }
+    const blur = new THREE.Mesh(geo.disc, new THREE.MeshBasicMaterial({ color: '#e8d6b8', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); blur.rotation.y = Math.PI / 2; blur.scale.set(0.62, 0.62, 1); blades.add(blur);
+    prop.add(blades); prop.visible = false; root.add(prop);
+    o = { root, mesh, shadow, trail, tp, tg, N, marker, last: null, prop, blades, blur }; planeObjs.set(p, o);
     return o;
   }
   function clearPlanes() { for (const [, o] of planeObjs) { for (const m of [o.root, o.shadow, o.trail, o.marker]) { scene.remove(m); disposeGroup(m); } } planeObjs.clear(); }
@@ -530,6 +539,7 @@ export function createScene(canvas, { renderer: makeRenderer } = {}) {
         o.tg.setDrawRange(0, Math.min(o.N, (o.tg.drawRange.count | 0) + 1)); o.tg.attributes.position.needsUpdate = true;
       }
       o.marker.position.set(p.x, p.y + 2.2, p.z); o.marker.visible = planes.length > 1;
+      o.prop.visible = !!p.hasProp; if (p.hasProp) { o.blades.rotation.x = p.propSpin || 0; o.blur.material.opacity = p.propOn ? 0.35 : 0; }
     }
     // updraft columns: chevrons and bits rise at the column's own speed; the one you ride glows
     for (const [, o] of objs) {
