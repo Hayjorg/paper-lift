@@ -35,6 +35,7 @@ button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 .small{font-size:14px;opacity:.75;word-break:break-all}
 .scr{font-weight:800;color:#b07b00}
 #hud{position:fixed;inset:0;pointer-events:none}
+#wet{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity 2s}
 .view{position:absolute;box-sizing:border-box;padding:10px;outline:3px solid rgba(255,255,255,.6);outline-offset:-2px}
 .view .chip{position:absolute;left:10px;top:10px;right:10px;width:max-content;max-width:calc(100% - 20px);flex-wrap:wrap}
 .say{position:absolute;left:50%;top:22%;transform:translateX(-50%);font-weight:800;font-size:clamp(20px,3.4vh,34px);color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.45);white-space:nowrap}.say.big{font-size:clamp(28px,5vh,52px);color:#ffe14d}
@@ -74,6 +75,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </head>
 <body>
 <canvas id="game" aria-label="Paper Lift game view"></canvas>
+<canvas id="wet" aria-hidden="true"></canvas>
 <div id="hud" hidden></div>
 <div id="hint" hidden></div>
 <div id="toast" hidden role="status"></div>
@@ -93,7 +95,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
         <div class="small" id="townState"></div></div>
       <div class="towncard"><b>Road trip: fly from your town to anywhere</b>
         <div class="row"><input id="tripTo" type="text" placeholder="Broomfield, Colorado" aria-label="Where to fly" autocomplete="off"><button class="q" id="tripGo">Fly there</button></div>
-        <div class="row"><select id="tripHours" aria-label="How long the trip takes"><option value="1">About 1 hour</option><option value="3" selected>About 3 hours</option><option value="8">About 8 hours</option></select><select id="tripPlane" aria-label="Which plane"><option value="big">Big plane</option><option value="paper">Paper plane</option></select><button class="q" id="tripResume" hidden>Continue trip</button></div>
+        <div class="row"><select id="tripHours" aria-label="How long the trip takes"><option value="1">About 1 hour</option><option value="3" selected>About 3 hours</option><option value="8">About 8 hours</option></select><select id="tripPlane" aria-label="Which plane"><option value="big">Big plane</option><option value="paper">Paper plane</option></select><select id="tripWx" aria-label="Weather"><option value="auto">Weather changes</option><option value="clear">Clear skies</option><option value="rain">Rainy</option><option value="storm">Stormy</option></select><button class="q" id="tripResume" hidden>Continue trip</button></div>
         <div class="small" id="tripState">Starts from the town above. Sit back: it flies itself over the real map, day into night. Steer or climb any time and it finds its way back.</div></div>
       <div class="row" style="margin-top:8px"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button></div>
     </div>
@@ -132,6 +134,6 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </section>
 
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js?v=1798517014"></script>
+<script type="module" src="js/main.js?v=1798517187"></script>
 </body>
 </html>

@@ -50,7 +50,21 @@ export const sfx = {
   best() { [0, 4, 7, 12, 16].forEach((n, i) => setTimeout(() => tone(hz(n + 7), 0.3, 'triangle', 0.22), i * 90)); },
 };
 // Called every frame: speed sets the wind, rising air sets the whistle.
-let propO = null, propG = null;
+let propO = null, propG = null, rainG = null, rainF = null, dripT = 0;
+// rain: a soft hiss, with drops tapping on the window now and then; thunder far off
+export function weatherSound(rn, storm, dt) {
+  if (!ac) return;
+  if (!rainG) { const n = ac.createBufferSource(); n.buffer = noiseBuf; n.loop = true; rainF = ac.createBiquadFilter(); rainF.type = 'lowpass'; rainF.frequency.value = 2600; const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280; rainG = ac.createGain(); rainG.gain.value = 0; n.connect(hp); hp.connect(rainF); rainF.connect(rainG); rainG.connect(master); n.start(0, 0.7); }
+  rainG.gain.setTargetAtTime(sfxOn ? rn * (0.16 + storm * 0.08) : 0, ac.currentTime, 0.6);
+  rainF.frequency.setTargetAtTime(1800 + storm * 1600, ac.currentTime, 0.5);
+  dripT -= dt;
+  if (sfxOn && rn > 0.1 && dripT <= 0) { dripT = 0.04 + Math.random() * (0.5 / rn); const f = 2500 + Math.random() * 3500; noise(0.025 + Math.random() * 0.03, 'bandpass', f, f * 0.7, 0.05 + Math.random() * 0.08 * rn); }
+}
+export function thunder(far = 0.5) {
+  if (!ac || !sfxOn) return;
+  noise(2.8 + far * 2, 'lowpass', 260 - far * 120, 50, 0.6 - far * 0.3);
+  setTimeout(() => noise(1.6, 'lowpass', 180, 40, 0.35 - far * 0.15), 250 + Math.random() * 500);
+}
 export function ambience(speed, lift, dt, prop = false) {
   if (!ac) return;
   const t = ac.currentTime;

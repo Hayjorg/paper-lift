@@ -1,13 +1,13 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517014';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517014';
-import { createScene } from './scene.js?v=1798517014';
-import { drawPlaneShape } from './draw2d.js?v=1798517014';
-import { unlock, sfx, ambience, setMusic, setSfx } from './sound.js?v=1798517014';
-import { load, save } from './save.js?v=1798517014';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798517014';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517014';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517014';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798517187';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798517187';
+import { createScene } from './scene.js?v=1798517187';
+import { drawPlaneShape } from './draw2d.js?v=1798517187';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798517187';
+import { load, save } from './save.js?v=1798517187';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798517187';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, KX, KZ } from './journey.js?v=1798517187';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798517187';
 
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -268,7 +268,8 @@ async function startTrip(resume = false) {
   const big = $('tripPlane').value === 'big', hours = +$('tripHours').value || 3;
   const start = from || origin, total = distance(start, dest);
   startFlight(true);
-  const J = { dest, anchor: from ? { ...from } : origin, total, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 180), arrived: false, circle: big ? 2200 : 700, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
+  const wxPick = $('tripWx').value;
+  const J = { wxPick, wx: { cloud: 0, rain: 0, storm: 0 }, wxT: 0, wxGoal: null, dest, anchor: from ? { ...from } : origin, total, speed: cruiseSpeed(total, hours), hours, big, alt: alt0 || (big ? 600 : 180), arrived: false, circle: big ? 2200 : 700, tx: 0, tz: 0, startTown: town, moved: false, clock: new Date().getHours() + new Date().getMinutes() / 60 };
   G.journey = J; G.world.drafts.length = 0; G.world.balloons.length = 0; G.world.added = []; clearWorldObjs();
   if (from) { V.dropTown(); J.moved = true; G.world.town = null; }
   V.journeyStart();
@@ -291,6 +292,16 @@ function journeyTick(dt) {
   // a slow day: an hour of sky every five minutes, starting from the time on your clock
   J.clock = (J.clock + 0.5 * 12 / 3600) % 24;
   const h = J.clock, day = h < 5 || h > 21 ? 0 : h < 7 ? (h - 5) / 2 : h > 19 ? (21 - h) / 2 : 1, dusk = Math.max(0, 1 - Math.abs(h - 6.3) / 1.2, 1 - Math.abs(h - 19.7) / 1.2);
+  // weather drifts between clear, cloudy, rain and storms every several minutes (or stays as picked)
+  const PRESET = { clear: { cloud: 0, rain: 0, storm: 0 }, cloudy: { cloud: 0.55, rain: 0, storm: 0 }, rain: { cloud: 0.8, rain: 0.75, storm: 0 }, storm: { cloud: 1, rain: 1, storm: 1 } };
+  J.wxT -= 0.5;
+  if (!J.wxGoal || (J.wxPick === 'auto' && J.wxT <= 0)) {
+    const r = Math.random(), k = J.wxPick !== 'auto' ? J.wxPick : r < 0.35 ? 'clear' : r < 0.6 ? 'cloudy' : r < 0.88 ? 'rain' : 'storm';
+    J.wxGoal = PRESET[k]; J.wxT = 360 + Math.random() * 480; if (!J.wxStarted) { J.wxStarted = true; Object.assign(J.wx, J.wxGoal); }
+  }
+  for (const k of ['cloud', 'rain', 'storm']) J.wx[k] += (J.wxGoal[k] - J.wx[k]) * 0.5 / 75;
+  V.setWeather(J.wx.cloud, J.wx.rain, J.wx.storm);
+  if (J.wx.storm > 0.5 && Math.random() < 0.5 / 14) { V.lightning(); const far = Math.random(); setTimeout(() => thunder(far), 600 + far * 3500); }
   V.setDaylight(day, dusk);
   // move the anchor along with you so the numbers stay small
   if (!J.arrived && Math.hypot(lead.x, lead.z) > 5000) {
@@ -321,12 +332,31 @@ async function arrive(J) {
     town = T; G.world.town = T; // the map keeps loading if you wander off
   } catch (e) { /* the tiles still show the town */ }
 }
+// rain on the window: drops land on the glass, sit a moment, then run down
+const wet = $('wet'), wg = wet.getContext('2d'), drops = []; let wetOn = false;
+function wetFrame(dt, rn) {
+  wetOn = rn > 0.01 || drops.length > 0; wet.style.opacity = rn > 0.05 ? 1 : 0;
+  if (wet.width !== W || wet.height !== H) { wet.width = W; wet.height = H; }
+  if (Math.random() < rn * dt * 22) drops.push({ x: Math.random() * W, y: Math.random() * H, r: 2 + Math.random() * 5 * (0.5 + rn), t: 0, run: Math.random() < 0.35, v: 0, trail: [] });
+  wg.clearRect(0, 0, W, H);
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.t += dt;
+    if (d.run && d.t > 0.6) { d.v = Math.min(220, d.v + 180 * dt); d.y += d.v * dt; d.x += Math.sin(d.t * 3 + d.r) * 8 * dt; d.trail.push([d.x, d.y]); if (d.trail.length > 18) d.trail.shift(); }
+    const life = d.run ? 4 : 2.5 + d.r * 0.3; if (d.t > life || d.y > H + 10) { drops.splice(i, 1); continue; }
+    const a = Math.min(1, (life - d.t) / 0.8) * 0.55;
+    if (d.trail.length > 1) { wg.strokeStyle = `rgba(210,225,240,${a * 0.35})`; wg.lineWidth = d.r * 0.5; wg.beginPath(); wg.moveTo(d.trail[0][0], d.trail[0][1]); for (const [x, y] of d.trail) wg.lineTo(x, y); wg.stroke(); }
+    const gr = wg.createRadialGradient(d.x - d.r * 0.3, d.y - d.r * 0.3, 0, d.x, d.y, d.r);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`); gr.addColorStop(0.6, `rgba(200,215,232,${a * 0.35})`); gr.addColorStop(1, `rgba(60,70,90,${a * 0.5})`);
+    wg.fillStyle = gr; wg.beginPath(); wg.ellipse(d.x, d.y, d.r * 0.9, d.r, 0, 0, 7); wg.fill();
+  }
+  if (drops.length > 260) drops.splice(0, drops.length - 260);
+}
 function render(dt) {
   const flying = G.mode === 'title' || G.mode === 'hangar' ? (demo ? [demo.p] : []) : G.planes;
   const world = G.mode === 'title' || G.mode === 'hangar' ? (demo && demo.w) : G.world;
   if (!world || !flying.length) return;
   V.sync(world);
-  if (G.journey) V.journeyFrame(flying, dt, G.time);
+  if (G.journey) { V.journeyFrame(flying, dt, G.time); weatherSound(G.journey.wx.rain, G.journey.wx.storm, dt); wetFrame(dt, G.journey.wx.rain); } else if (wetOn) { weatherSound(0, 0, dt); wetFrame(dt, 0); }
   V.update(flying, G.time, dt, G.mode === 'title' || G.mode === 'hangar' ? 0 : (S.best[G.spot.id] || 0));
   G.views = V.render(flying, W, H);
   if (G.mode === 'ready' || G.mode === 'fly') {
@@ -360,7 +390,7 @@ function hud() {
     const power = p.state === 'hold' && p.held ? `<div class="power"><i style="width:${Math.round(p.power * 100)}%;background:${p.power > 0.88 ? '#ffe14d' : p.power > 0.6 ? '#7ee081' : '#fff'}"></i></div>` : '';
     if (G.journey) {
       const J = G.journey, km = J.left != null ? J.left / 1000 : J.total / 1000, secs = J.arrived ? 0 : km * 1000 / Math.max(10, p.v);
-      const eta = J.arrived ? 'you made it' : secs > 3600 ? `about ${Math.floor(secs / 3600)} h ${Math.round(secs % 3600 / 60)} min left` : `about ${Math.max(1, Math.round(secs / 60))} min left`;
+      const eta = J.arrived ? 'you made it' : secs > 3600 ? `about ${Math.floor(secs / 3600)} h ${Math.floor(secs % 3600 / 60)} min left` : `about ${Math.max(1, Math.round(secs / 60))} min left`;
       const prog = Math.max(0, Math.min(1, 1 - km * 1000 / J.total));
       return `<div class="view" style="left:${v[0]}px;top:${H - v[1] - v[3]}px;width:${v[2]}px;height:${v[3]}px;--c:${col}"><div class="chip"><b>${esc(J.dest.name.split(',')[0])}</b><span>${Math.round(km).toLocaleString()} km, ${eta}</span><span>height ${Math.round(p.y)} m</span><span class="prop"><i style="width:${Math.round(prog * 100)}%;background:#5fb4f2"></i></span></div>${msg}</div>`;
     }
