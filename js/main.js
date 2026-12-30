@@ -1,14 +1,14 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798600946';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798600946';
-import { createScene } from './scene.js?v=1798600946';
-import { drawPlaneShape } from './planeicon.js?v=1798600946';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798600946';
-import { load, save } from './save.js?v=1798600946';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798600946';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798600946';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798600946';
-import { getMap, putMap, moveOld, prune } from './mapstore.js?v=1798600946';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798601231';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798601231';
+import { createScene } from './scene.js?v=1798601231';
+import { drawPlaneShape } from './planeicon.js?v=1798601231';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798601231';
+import { load, save } from './save.js?v=1798601231';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798601231';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798601231';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798601231';
+import { getMap, putMap, moveOld, prune } from './mapstore.js?v=1798601231';
 
 const $ = id => document.getElementById(id);
 const online = () => navigator.onLine !== false;
@@ -20,7 +20,7 @@ let W = innerWidth, H = innerHeight;
 addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
 
 /* ---------- game state ---------- */
-const G = { mode: 'title', paused: false, world: null, spot: null, planes: [], seats: [], time: 0, endT: 0, results: null, flyT: 0, views: [] };
+const G = { mode: 'title', paused: false, world: null, spot: null, planes: [], seats: [], time: 0, endT: 0, results: null, flyT: 0, views: [], wins: {} };
 const spotOf = id => SPOTS.find(s => s.id === id) || SPOTS[0];
 
 /* ---------- input: keyboard, mouse, gamepads, phones ---------- */
@@ -118,6 +118,7 @@ const phoneCount = () => livePhones().length;
 function pairState() {
   if (!canPair()) return;
   const n = phoneCount();
+  const ps = $('pSeats'); if (ps && ps.dataset.n !== String(n)) ps.dataset.n = n, ps.innerHTML = PLAYER_NAMES.map((nm, i) => `<span class="seat${i < n ? ' on' : ''}" style="--c:${PLAYER_COLORS[i]}">${i < n ? nm : 'P' + (i + 1)}</span>`).join('');
   $('pState').textContent = !online() && !n ? 'No internet, so phones can\'t pair right now. Keyboard, mouse and gamepads still work.' : !room || !room.up ? 'Connecting to the pairing server…' : n ? `${n} phone${n > 1 ? 's' : ''} connected` : 'Ready for phones';
 }
 function buzz(ctl, ms) { if (room && ctl && ctl !== 'local' && !ctl.startsWith('pad')) room.send({ k: 'buzz', id: ctl, ms }); }
@@ -271,7 +272,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798600946', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798601231', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -483,8 +484,12 @@ function showTitle() {
 function showResults() {
   hideAll(); $('results').hidden = false; $('hud').hidden = true;
   const R = G.results, multi = R.res.length > 1;
-  $('rTitle').textContent = R.newBest ? `New best: ${Math.round(R.best)} m!` : multi ? `Team flight: ${Math.round(R.team)} m` : `${Math.round(R.best)} m`;
-  $('rRows').innerHTML = R.res.map(r => `<div class="rrow" style="--c:${PLAYER_COLORS[r.seat]}"><b>${multi ? `P${r.seat + 1} ${PLAYER_NAMES[r.seat]}` : 'Your flight'}</b><span>${Math.round(r.dist)} m</span><span>top ${Math.round(r.maxY)} m</span><span>${r.rides} updraft${r.rides === 1 ? '' : 's'}${r.bestStreak > 1 ? `, chain x${r.bestStreak}` : ''}</span><span>${r.balloons} balloon${r.balloons === 1 ? '' : 's'}</span><span class="sc">+${r.scraps}</span></div>`).join('');
+  const rows = multi ? [...R.res].sort((a, b) => b.dist - a.dist) : R.res, top = rows[0];
+  if (multi && !R.counted) { R.counted = true; G.wins[top.seat] = (G.wins[top.seat] || 0) + 1; }
+  $('rTitle').textContent = multi ? `${PLAYER_NAMES[top.seat]} flew farthest: ${Math.round(top.dist)} m!` : R.newBest ? `New best: ${Math.round(R.best)} m!` : `${Math.round(R.best)} m`;
+  $('rSub').textContent = multi ? `Team flight ${Math.round(R.team)} m${R.newBest ? ', and a new best for this spot' : ''}. Wins tonight: ${rows.map(r => r.seat).sort((a, b) => a - b).map(i => `${PLAYER_NAMES[i]} ${G.wins[i] || 0}`).join(' · ')}` : '';
+  $('rSub').hidden = !multi;
+  $('rRows').innerHTML = rows.map((r, i) => `<div class="rrow${multi && i === 0 ? ' win' : ''}" style="--c:${PLAYER_COLORS[r.seat]}"><b>${multi ? `${i === 0 ? '<span class="crown">♛</span> ' : ''}${PLAYER_NAMES[r.seat]}` : 'Your flight'}</b><span>${Math.round(r.dist)} m</span><span>top ${Math.round(r.maxY)} m</span><span>${r.rides} updraft${r.rides === 1 ? '' : 's'}${r.bestStreak > 1 ? `, chain x${r.bestStreak}` : ''}</span><span>${r.balloons} balloon${r.balloons === 1 ? '' : 's'}</span><span class="sc">+${r.scraps}</span></div>`).join('');
   $('rTotal').textContent = `+${R.total + R.coop} scraps${R.coop ? ` (includes ${R.coop} co-op bonus)` : ''}. You have ${S.scraps}.`;
   $('rNext').textContent = nextGoal();
 }

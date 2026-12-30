@@ -84,6 +84,8 @@ const tvMsg = JSON.parse(relay.last); ok(tvMsg.m && tvMsg.m.k === 'tv' && tvMsg.
 t = 0; while (PL.G.mode !== 'results' && t < 240) { for (let i = 0; i < 60; i++) { sendPad('a', 0); sendPad('b', 0); step(1 / 60); } t++; }
 ok(PL.G.mode === 'results', `co-op flight ended after ${t} s: ${PL.G.planes.map(p => Math.round(p.dist) + ' m').join(', ')}`);
 ok(PL.G.results.coop > 0, 'co-op bonus ' + PL.G.results.coop);
+ok(/flew farthest/.test(w.document.getElementById('rTitle').textContent) && /Wins tonight/.test(w.document.getElementById('rSub').textContent), 'party results name a winner: ' + w.document.getElementById('rTitle').textContent);
+ok(w.document.querySelectorAll('#pSeats .seat').length === 4, 'the phone card shows 4 player spots');
 ok($('rRows').children.length === 3, 'three result rows');
 // a real town, with the map servers stubbed out
 const lat0 = 40, lon0 = -105, kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110574, ll = (x, z) => ({ lat: lat0 - z / kz, lon: lon0 + x / kx });

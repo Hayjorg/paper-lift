@@ -1,9 +1,9 @@
 // Builds the 3D ground for road trips off the main thread: one map tile in, ready-to-draw shapes out.
 // Tiles are OpenMapTiles vector tiles from OpenFreeMap (data from OpenStreetMap). Land, water and parks
 // become flat colored shapes, roads become ribbons, and buildings rise to their mapped heights.
-import { VectorTile, classifyRings } from '../vendor/vt/vector-tile.js?v=1798600946';
-import Pbf from '../vendor/vt/pbf.js?v=1798600946';
-import earcut from '../vendor/vt/earcut.js?v=1798600946';
+import { VectorTile, classifyRings } from '../vendor/vt/vector-tile.js?v=1798601231';
+import Pbf from '../vendor/vt/pbf.js?v=1798601231';
+import earcut from '../vendor/vt/earcut.js?v=1798601231';
 
 const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
 const C = {
