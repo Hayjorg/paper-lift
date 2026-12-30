@@ -1,8 +1,8 @@
 // Flight model and world for Paper Lift, in 3D. Pure logic: no drawing, no DOM, so it runs in tests.
 // Meters and seconds, y is up. The launch spot's edge is the origin and you throw along +x.
 // Heading psi turns from +x toward +z (to the right as you look forward).
-import { planeStats } from './data.js?v=1798602783';
-import { hitBuilding, townDrafts } from './town.js?v=1798602783';
+import { planeStats } from './data.js?v=1798603092';
+import { hitBuilding, townDrafts } from './town.js?v=1798603092';
 
 export const G = 6.4;            // arcade gravity: floatier than real, still reads as falling
 export const CEIL = 300;         // updrafts fade out above this height
