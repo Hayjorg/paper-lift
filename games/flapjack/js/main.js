@@ -1,7 +1,7 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, makeRound, stepRound, ranking, makeBot, ROUND_TIME } from './sim.js?v=1798602218';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798602218';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798602218';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798602783';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798602783';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798602783';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
@@ -79,8 +79,11 @@ function dropFor(i) {
   const prevTop = top(P), e = drop(P); if (!e) return;
   const C = G.cols[i]; C.land = 1; C.bump = Math.min(1, C.bump + 0.35);
   if (e.t === 'miss') {
-    G.fx.push({ col: i, kind: 'piece', x: e.x, y: (e.level - 1) * H + H * 2.4, w: e.w, vx: Math.sign(e.x - prevTop.x || 1) * 0.6, vy: 0.2, r: 0, vr: Math.sign(e.x - prevTop.x || 1) * 5, life: 2 });
-    float(i, 'Oops!', '#fff'); sfx.miss(); buzz(i, 300); C.shake = 0.6;
+    // the whole stack topples off the plate
+    const dir = Math.sign(e.x - prevTop.x || 1);
+    G.fx.push({ col: i, kind: 'piece', x: e.x, y: (e.level - 1) * H + H * 2.4, w: e.w, vx: dir * 0.6, vy: 0.2, r: 0, vr: dir * 5, life: 2.2 });
+    P.stack.slice(1).slice(-30).forEach((p, k, a) => { const lvl = P.stack.length - a.length + k; G.fx.push({ col: i, kind: 'piece', x: p.x, y: lvl * H, w: p.w, vx: dir * (0.15 + 0.5 * k / a.length) + (Math.random() - 0.5) * 0.2, vy: 0.1 + Math.random() * 0.3, r: 0, vr: dir * (1 + Math.random() * 3), life: 2.2 }); });
+    float(i, e.lost ? `Oops! Lost ${e.lost}` : 'Oops!', '#fff'); sfx.miss(); buzz(i, 300); C.shake = 0.6;
   } else {
     sfx.plop(e.level);
     if (e.t === 'cut') { G.fx.push({ col: i, kind: 'piece', x: e.cut.x, y: e.level * H, w: e.cut.w, vx: Math.sign(e.cut.x - top(P).x) * 0.35, vy: 0.3, r: 0, vr: Math.sign(e.cut.x - top(P).x) * 4, life: 2 }); sfx.cut(); buzz(i, 25); }
@@ -148,7 +151,7 @@ function tellPhones() {
   // a phone that went quiet for 8 seconds in the lobby gives its seat back
   if (G.mode === 'lobby') { const gone = G.seats.findIndex(s => s.kind === 'phone' && (!phones.get(s.id) || now() - phones.get(s.id).last > 8000)); if (gone >= 0) { phones.delete(G.seats[gone].id); leave(gone); } }
   const R = G.round;
-  room.send({ k: 'tv', mode: G.mode, seats: G.seats.map(s => s.kind === 'phone' ? s.id : null), info: G.seats.map((s, i) => ({ ready: !!s.ready, h: R && R.players[i] ? height(R.players[i]) : 0, out: !!(R && R.players[i] && R.players[i].out), wins: G.wins[i] })) });
+  room.send({ k: 'tv', mode: G.mode, seats: G.seats.map(s => s.kind === 'phone' ? s.id : null), info: G.seats.map((s, i) => { const P = R && R.players[i]; return { ready: !!s.ready, h: P && !P.out ? height(P) : 0, b: P ? score(P) : 0, out: !!(P && P.out), wins: G.wins[i] }; }) });
   pairState();
 }
 function buzz(i, ms) { const s = G.seats[i]; if (room && s && s.kind === 'phone') room.send({ k: 'buzz', id: s.id, ms }); }
@@ -173,10 +176,10 @@ function nextRound() {
 }
 function endRound() {
   G.mode = 'results'; music(false);
-  const R = G.round, order = ranking(R), best = height(order[0]);
-  const winners = order.filter(P => height(P) === best && top(P).w === top(order[0]).w);
+  const R = G.round, order = ranking(R), best = score(order[0]);
+  const winners = order.filter(P => score(P) === best && P.perfects === order[0].perfects && P.misses === order[0].misses);
   winners.forEach(P => G.wins[P.seat]++);
-  R.players.forEach(P => G.totals[P.seat] += height(P));
+  R.players.forEach(P => G.totals[P.seat] += score(P));
   const last = G.roundN >= ROUNDS;
   const names = winners.map(P => SEATS[P.seat].name);
   let title = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} tie round ${G.roundN}!` : `${names[0]} wins round ${G.roundN}!`;
@@ -186,8 +189,8 @@ function endRound() {
     title = champs.length > 1 ? `${champs.join(' and ')} share the Flapjack crown!` : `${champs[0]} is the Flapjack Champion!`;
   }
   $('rTitle').textContent = title;
-  $('rSub').textContent = best ? `${best} pancake${best > 1 ? 's' : ''} high.` + (R.t >= R.time - 0.05 ? ' Time ran out.' : '') : 'Nobody kept a pancake on. Rematch!';
-  $('rRows').innerHTML = order.map((P, k) => `<div class="rrow${k === 0 ? ' first' : ''}" style="--c:${SEATS[P.seat].color}"><span class="pl">${k === 0 ? '♛' : k + 1}</span><b>${FACES[P.seat]} ${SEATS[P.seat].name}${G.seats[P.seat].kind === 'bot' ? ' <span class="small">(computer)</span>' : ''}</b><span class="small">${P.perfects} perfect${P.perfects === 1 ? '' : 's'}</span><span class="h">${height(P)}</span></div>`).join('');
+  $('rSub').textContent = best ? `Tallest stack: ${best} pancake${best > 1 ? 's' : ''}.` : 'Nobody kept a pancake on. Rematch!';
+  $('rRows').innerHTML = order.map((P, k) => `<div class="rrow${k === 0 ? ' first' : ''}" style="--c:${SEATS[P.seat].color}"><span class="pl">${k === 0 ? '♛' : k + 1}</span><b>${FACES[P.seat]} ${SEATS[P.seat].name}${G.seats[P.seat].kind === 'bot' ? ' <span class="small">(computer)</span>' : ''}</b><span class="small">${P.perfects} perfect${P.perfects === 1 ? '' : 's'}, ${P.misses} miss${P.misses === 1 ? '' : 'es'}</span><span class="h">${score(P)}</span></div>`).join('');
   $('rTally').innerHTML = G.seats.map((s, i) => `<span style="--c:${SEATS[i].color}">${SEATS[i].name} ${G.wins[i]} win${G.wins[i] === 1 ? '' : 's'}</span>`).join('');
   $('nextBtn').textContent = last ? 'Play again' : 'Next round';
   G.nextAt = now() + (last ? 15000 : 9000);
@@ -249,9 +252,9 @@ function drawColumn(i, n, dt) {
   // plate on the counter
   const py = sy(0);
   if (py < Hh + 40) { cx.fillStyle = 'rgba(0,0,0,.18)'; cx.beginPath(); cx.ellipse(mid, py + ph * 1.1, sc * 0.62, ph * 0.7, 0, 0, 7); cx.fill(); cx.fillStyle = '#ffffff'; rr(mid - sc * 0.6, py, sc * 1.2, ph * 0.7, ph * 0.35); cx.fill(); cx.fillStyle = S.color; cx.fillRect(mid - sc * 0.5, py + ph * 0.22, sc, ph * 0.12); }
-  // the stack, bottom up, only the part on screen
+  // the stack, bottom up, only the part on screen (none while it topples)
   const from = Math.max(0, Math.floor((C.cam - 1) / H));
-  for (let k = Math.max(from, 0); k < P.stack.length; k++) {
+  for (let k = Math.max(from, 0); k < (P.out ? 1 : P.stack.length); k++) {
     const p = P.stack[k], yy = sy((k + 1) * H) + (k === P.stack.length - 1 && k > 0 ? -C.land * ph * 1.6 : 0);
     if (yy > Hh + ph) continue;
     pancake(sx(p.x - p.w / 2), yy, p.w * sc, ph, k, p);
@@ -274,8 +277,10 @@ function drawColumn(i, n, dt) {
   cx.textAlign = 'center'; cx.fillStyle = '#fff'; rr(mid - cw * 0.36, 22, cw * 0.72, fs * 1.5, fs * 0.6); cx.fillStyle = S.color; cx.fill();
   cx.fillStyle = '#2a1405'; cx.font = `800 ${fs}px 'Baloo 2', sans-serif`; cx.fillText(`${SEATS[i].name}${G.seats[i].kind === 'bot' ? ' (CPU)' : ''}`, mid, 22 + fs * 1.1);
   cx.font = `800 ${Math.round(fs * 2.3 * (1 + C.bump * 0.25))}px 'Baloo 2', sans-serif`; cx.fillStyle = '#fff'; cx.strokeStyle = 'rgba(80,30,5,.5)'; cx.lineWidth = 6;
-  cx.strokeText(String(height(P)), mid, 22 + fs * 4.1); cx.fillText(String(height(P)), mid, 22 + fs * 4.1);
-  if (P.out) { cx.fillStyle = 'rgba(40,15,5,.55)'; rr(mid - cw * 0.34, Hh * 0.5 - fs, cw * 0.68, fs * 2, fs * 0.6); cx.fill(); cx.fillStyle = '#fff'; cx.font = `800 ${fs}px 'Baloo 2', sans-serif`; cx.fillText(`Done at ${height(P)}`, mid, Hh * 0.5 + fs * 0.35); }
+  const shown = P.out ? 0 : height(P);
+  cx.strokeText(String(shown), mid, 22 + fs * 4.1); cx.fillText(String(shown), mid, 22 + fs * 4.1);
+  if (P.best > 0) { cx.font = `800 ${Math.round(fs * 0.75)}px 'Baloo 2', sans-serif`; cx.fillStyle = 'rgba(58,29,14,.8)'; cx.fillText(`Best ${P.best}`, mid, 22 + fs * 5.2); }
+  if (P.out) { cx.fillStyle = 'rgba(40,15,5,.55)'; rr(mid - cw * 0.34, Hh * 0.5 - fs, cw * 0.68, fs * 2, fs * 0.6); cx.fill(); cx.fillStyle = '#fff'; cx.font = `800 ${fs}px 'Baloo 2', sans-serif`; cx.fillText('New plate…', mid, Hh * 0.5 + fs * 0.35); }
   else if (G.mode === 'play' && G.seats[i].kind !== 'bot' && G.round.t < 6 && height(P) === 0) { cx.fillStyle = 'rgba(255,255,255,.85)'; cx.font = `700 ${Math.round(fs * 0.8)}px 'Baloo 2', sans-serif`; cx.fillText(({ key: 'Press ' + KEYLABEL[i], phone: 'Tap your phone', pad: 'Press any button', mouse: 'Click' })[G.seats[i].kind] + ' to drop', mid, Hh * 0.93); }
   cx.restore();
 }

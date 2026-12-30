@@ -43,7 +43,7 @@ button{font:inherit;font-weight:800;font-size:24px;border:0;border-radius:18px;p
   <div class="info" id="info"></div>
 </div>
 <script type="module">
-import { joinRoom, canPair } from './js/net.js?v=1798602218';
+import { joinRoom, canPair } from './js/net.js?v=1798602783';
 const $ = id => document.getElementById(id);
 const COLORS = ['#ff5e7a', '#5b7cff', '#ffc93c', '#46c47a'], NAMES = ['Strawberry', 'Blueberry', 'Banana', 'Matcha'];
 const store = { get(k, d) { try { const v = localStorage.getItem('flapjack.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('flapjack.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -84,11 +84,11 @@ function show() {
   $('status').textContent = !room || !room.up ? (navigator.onLine === false ? 'No internet: phones need it to join' : 'Connecting…') : live ? '' : `Looking for screen ${code}`;
   if (seat >= 0) { document.documentElement.style.setProperty('--c', COLORS[seat]); $('seat').textContent = NAMES[seat]; }
   else $('seat').textContent = live ? (mode === 'lobby' ? 'Joining…' : 'You play next round') : 'Flapjack Stack';
-  const lbl = mode === 'lobby' ? (me && me.ready ? 'Ready!<small>waiting for the others</small>' : 'Tap when ready') : mode === 'count' ? 'Get set<small>tap to drop</small>' : mode === 'play' ? (me && me.out ? `${me.h}<small>pancakes. Nice!</small>` : 'DROP') : mode === 'results' ? 'Next<small>tap to keep going</small>' : 'Ready?';
+  const lbl = mode === 'lobby' ? (me && me.ready ? 'Ready!<small>waiting for the others</small>' : 'Tap when ready') : mode === 'count' ? 'Get set<small>tap to drop</small>' : mode === 'play' ? (me && me.out ? 'Oops!<small>new plate coming</small>' : 'DROP') : mode === 'results' ? 'Next<small>tap to keep going</small>' : 'Ready?';
   if (big.dataset.l !== lbl) { big.dataset.l = lbl; big.innerHTML = lbl; }
-  $('info').textContent = me ? (mode === 'play' || mode === 'results' ? `Stack: ${me.h} · Wins: ${me.wins}` : '') : '';
+  $('info').textContent = me ? (mode === 'play' || mode === 'results' ? `Stack ${me.h} · Best ${me.b || 0} · Wins ${me.wins}` : '') : '';
 }
 </script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798602218', { scope: '../../' }).catch(() => {});</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798602783', { scope: '../../' }).catch(() => {});</script>
 </body>
 </html>

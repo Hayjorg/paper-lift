@@ -1,5 +1,5 @@
 // Flapjack Stack rules and bots. Run: node games/flapjack/tests/sim.test.mjs
-import { newPlayer, stepPlayer, drop, height, top, makeRound, stepRound, ranking, makeBot, BASE_W, PERFECT } from '../js/sim.js';
+import { newPlayer, stepPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot, BASE_W, PERFECT, NEW_PLATE } from '../js/sim.js';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 // centered drop is perfect and keeps the width
@@ -7,7 +7,8 @@ const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 // off-center drop cuts the overhang
 { const P = newPlayer(0); P.mover.x = 0.2; const e = drop(P); ok(e.t === 'cut' && Math.abs(top(P).w - (BASE_W - 0.2)) < 1e-9 && Math.abs(e.cut.w - 0.2) < 1e-9, 'an off-center drop cuts off exactly the overhang'); }
 // total miss ends your stack
-{ const P = newPlayer(0); P.mover.x = BASE_W + 0.05; const e = drop(P); ok(e.t === 'miss' && P.out && height(P) === 0, 'missing the stack ends your turn'); }
+{ const P = newPlayer(0); for (let i = 0; i < 4; i++) { P.mover.x = top(P).x; drop(P); } P.mover.x = BASE_W + 0.05; const e = drop(P); ok(e.t === 'miss' && P.out && e.lost === 4 && score(P) === 4, 'a miss loses the stack but keeps it as your best (4)');
+  for (let i = 0; i < (NEW_PLATE + 0.1) * 60; i++) stepPlayer(P, 1 / 60); ok(!P.out && height(P) === 0 && score(P) === 4, 'a fresh plate arrives and the best stays'); }
 // three perfects in a row butter it back wider
 { const P = newPlayer(0); P.mover.x = 0.3; drop(P); const w = top(P).w; for (let i = 0; i < 3; i++) { P.mover.x = top(P).x; drop(P); } ok(top(P).w > w + 0.07, `three perfects in a row widen it again (${w.toFixed(2)} to ${top(P).w.toFixed(2)})`); }
 // the slider always swings far enough to miss, so you have to time it
@@ -21,8 +22,8 @@ const play = (skills, seed) => {
 const wins = { easy: 0, normal: 0, tricky: 0 }, heights = { easy: 0, normal: 0, tricky: 0 }; let longest = 0, ties = 0;
 for (let s = 1; s <= 60; s++) {
   const sk = ['easy', 'normal', 'tricky', 'normal'], R = play(sk, s * 7919), r = ranking(R);
-  wins[sk[r[0].seat]]++; R.players.forEach((P, i) => heights[sk[i]] += height(P) / (sk[i] === 'normal' ? 120 : 60));
-  longest = Math.max(longest, R.t); if (height(r[0]) === height(r[1])) ties++;
+  wins[sk[r[0].seat]]++; R.players.forEach((P, i) => heights[sk[i]] += score(P) / (sk[i] === 'normal' ? 120 : 60));
+  longest = Math.max(longest, R.t); if (score(r[0]) === score(r[1])) ties++;
 }
 console.log('wins', wins, 'avg height', Object.fromEntries(Object.entries(heights).map(([k, v]) => [k, v.toFixed(1)])), 'longest round', longest.toFixed(1), 'ties for first', ties);
 ok(heights.tricky > heights.normal && heights.normal > heights.easy, 'better bots build taller stacks');

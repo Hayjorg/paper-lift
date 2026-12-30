@@ -1,10 +1,13 @@
 // Flapjack Stack rules, with no drawing, so tests can play whole rounds.
+// Miss the stack and it's lost: you get a fresh plate a moment later and start again.
+// Your score for the round is your tallest stack.
 // Sizes are in plate widths. A pancake slides back and forth over your stack; drop it.
 // Whatever hangs over the edge is cut off, so the stack gets narrower unless you drop it dead center.
 export const H = 0.11;             // pancake thickness
 export const BASE_W = 0.9;         // the first pancake on the plate
 export const PERFECT = 0.022;      // this close to centered counts as perfect
 export const ROUND_TIME = 60;      // seconds
+export const NEW_PLATE = 1.8;      // seconds after a miss before your fresh plate
 export const SEATS = [
   { name: 'Strawberry', color: '#ff5e7a' },
   { name: 'Blueberry', color: '#5b7cff' },
@@ -17,13 +20,15 @@ const reach = (top, w) => (top.w + w) / 2 + 0.06;
 
 export function newPlayer(seat) {
   const base = { x: 0, w: BASE_W };
-  return { seat, stack: [base], mover: { x: -reach(base, BASE_W), dir: 1, w: BASE_W }, out: false, streak: 0, perfects: 0, bestStreak: 0, drops: 0, outAt: 0 };
+  return Object.assign(fresh(), { seat, perfects: 0, bestStreak: 0, drops: 0, misses: 0, best: 0, wait: 0 });
 }
+function fresh() { const base = { x: 0, w: BASE_W }; return { stack: [base], mover: { x: -reach(base, BASE_W), dir: 1, w: BASE_W }, out: false, streak: 0 }; }
+export const score = P => Math.max(P.best, height(P));
 export const height = P => P.stack.length - 1;
 export const top = P => P.stack[P.stack.length - 1];
 
 export function stepPlayer(P, dt) {
-  if (P.out) return;
+  if (P.out) { P.wait -= dt; if (P.wait <= 0) Object.assign(P, fresh()); return; }
   const t = top(P), m = P.mover, r = reach(t, m.w);
   m.x += m.dir * speedAt(height(P)) * dt;
   if (m.x > t.x + r) { m.x = t.x + r; m.dir = -1; }
@@ -36,7 +41,7 @@ export function drop(P) {
   const t = top(P), m = P.mover; P.drops++;
   const left = Math.max(t.x - t.w / 2, m.x - m.w / 2), right = Math.min(t.x + t.w / 2, m.x + m.w / 2);
   const ev = { seat: P.seat, x: m.x, w: m.w, level: height(P) + 1 };
-  if (right - left < 0.012) { P.out = true; P.streak = 0; return Object.assign(ev, { t: 'miss' }); }
+  if (right - left < 0.012) { P.best = score(P); P.out = true; P.wait = NEW_PLATE; P.streak = 0; P.misses++; return Object.assign(ev, { t: 'miss', lost: height(P) }); }
   let next;
   if (Math.abs(m.x - t.x) <= PERFECT) {
     P.streak++; P.perfects++; P.bestStreak = Math.max(P.bestStreak, P.streak);
@@ -59,12 +64,12 @@ export function makeRound(seats) { return { t: 0, time: ROUND_TIME, players: sea
 export function stepRound(R, dt) {
   if (R.over) return;
   R.t += dt;
-  for (const P of R.players) { stepPlayer(P, dt); if (P.out && !P.outAt) P.outAt = R.t; }
-  if (R.t >= R.time || R.players.every(P => P.out)) R.over = true;
+  for (const P of R.players) stepPlayer(P, dt);
+  if (R.t >= R.time) { R.over = true; for (const P of R.players) P.best = score(P); }
 }
-// tallest stack wins; a tie goes to the wider top, then to whoever stayed in longer
+// tallest stack wins; a tie goes to more perfect drops, then to fewer misses
 export function ranking(R) {
-  const key = P => [height(P), top(P).w, P.out ? P.outAt : 1e9];
+  const key = P => [score(P), P.perfects, -P.misses];
   return [...R.players].sort((a, b) => { const A = key(a), B = key(b); return B[0] - A[0] || B[1] - A[1] || B[2] - A[2]; });
 }
 
