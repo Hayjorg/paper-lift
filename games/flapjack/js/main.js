@@ -1,7 +1,7 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798602783';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798602783';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798602783';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798603092';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798603092';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798603092';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
@@ -28,7 +28,7 @@ function join(id, kind) {
   // a human takes a bot's place
   const b = G.seats.findIndex(s => s.kind === 'bot');
   if (G.seats.length >= 4 && b < 0) { toast('All 4 seats are taken'); return -1; }
-  const seat = { id, kind, ready: kind !== 'phone' };
+  const seat = { id, kind, ready: kind !== 'phone', label: kind === 'key' ? KEYLABEL[+id.slice(3)] || 'Space' : '' };
   if (b >= 0 && G.seats.length >= 4) { G.seats[b] = seat; i = b; } else { G.seats.push(seat); i = G.seats.length - 1; }
   sfx.join(i); G.startAt = 0; renderLobby(); return i;
 }
@@ -43,8 +43,8 @@ function renderLobby() {
   for (let i = 0; i < 4; i++) {
     const s = G.seats[i], d = document.createElement('div'), S = SEATS[i];
     d.className = 'seat' + (s ? ' on' : '') + (s && s.kind === 'bot' ? ' bot' : ''); d.style.setProperty('--c', S.color);
-    if (!s) d.innerHTML = `<div class="face" style="opacity:.35">${FACES[i]}</div><div>Press <span class="key">${KEYLABEL[i]}</span></div><div class="small">or join with a phone</div>`;
-    else d.innerHTML = `<div class="face">${FACES[i]}</div><b>${S.name}</b><div class="tag">${s.kind === 'bot' ? 'Computer' : s.ready ? 'Ready!' : 'Press to get ready'}</div><div class="small">${({ key: 'Key ' + KEYLABEL[i], phone: 'Phone', pad: 'Gamepad', mouse: 'Mouse or tap', bot: opts.skill })[s.kind]}</div>`;
+    if (!s) d.innerHTML = i === G.seats.length ? `<div class="face" style="opacity:.45">${FACES[i]}</div><div>Press <span class="key">A</span> <span class="key">F</span> <span class="key">J</span> <span class="key">L</span></div><div class="small">or scan with a phone</div>` : `<div class="face" style="opacity:.3">${FACES[i]}</div><div class="small">Open seat</div>`;
+    else d.innerHTML = `<div class="face">${FACES[i]}</div><b>${S.name}</b><div class="tag">${s.kind === 'bot' ? 'Computer' : s.ready ? 'Ready!' : 'Press to get ready'}</div><div class="small">${({ key: 'Key ' + s.label, phone: 'Phone', pad: 'Gamepad', mouse: 'Mouse or tap', bot: opts.skill })[s.kind]}</div>`;
     if (s && s.kind !== 'bot') { d.title = 'Click to leave'; d.onclick = () => leave(i); }
     el.appendChild(d);
   }
@@ -281,7 +281,7 @@ function drawColumn(i, n, dt) {
   cx.strokeText(String(shown), mid, 22 + fs * 4.1); cx.fillText(String(shown), mid, 22 + fs * 4.1);
   if (P.best > 0) { cx.font = `800 ${Math.round(fs * 0.75)}px 'Baloo 2', sans-serif`; cx.fillStyle = 'rgba(58,29,14,.8)'; cx.fillText(`Best ${P.best}`, mid, 22 + fs * 5.2); }
   if (P.out) { cx.fillStyle = 'rgba(40,15,5,.55)'; rr(mid - cw * 0.34, Hh * 0.5 - fs, cw * 0.68, fs * 2, fs * 0.6); cx.fill(); cx.fillStyle = '#fff'; cx.font = `800 ${fs}px 'Baloo 2', sans-serif`; cx.fillText('New plate…', mid, Hh * 0.5 + fs * 0.35); }
-  else if (G.mode === 'play' && G.seats[i].kind !== 'bot' && G.round.t < 6 && height(P) === 0) { cx.fillStyle = 'rgba(255,255,255,.85)'; cx.font = `700 ${Math.round(fs * 0.8)}px 'Baloo 2', sans-serif`; cx.fillText(({ key: 'Press ' + KEYLABEL[i], phone: 'Tap your phone', pad: 'Press any button', mouse: 'Click' })[G.seats[i].kind] + ' to drop', mid, Hh * 0.93); }
+  else if (G.mode === 'play' && G.seats[i].kind !== 'bot' && G.round.t < 6 && height(P) === 0) { cx.fillStyle = 'rgba(255,255,255,.85)'; cx.font = `700 ${Math.round(fs * 0.8)}px 'Baloo 2', sans-serif`; cx.fillText(({ key: 'Press ' + G.seats[i].label, phone: 'Tap your phone', pad: 'Press any button', mouse: 'Click' })[G.seats[i].kind] + ' to drop', mid, Hh * 0.93); }
   cx.restore();
 }
 function drawTimer() {

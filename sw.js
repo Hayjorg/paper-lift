@@ -2,7 +2,7 @@
 // loads and plays with no internet. tools/bump.sh writes the version and the file list below.
 // Nothing here tracks anyone: it only stores the game's own files.
 const PREFIX = 'paperlift-v';
-const V = PREFIX + '1798602783';
+const V = PREFIX + '1798603092';
 const FILES = ['./', 'fonts/baloo2-latin-ext.woff2','fonts/baloo2-latin.woff2','fonts/baloo2.css','games/flapjack/icon.svg','games/flapjack/index.html','games/flapjack/js/main.js','games/flapjack/js/net.js','games/flapjack/js/sim.js','games/flapjack/js/sound.js','games/flapjack/manifest.webmanifest','games/flapjack/phone.html','icon.svg','index.html','js/data.js','js/journey.js','js/main.js','js/mapstore.js','js/net.js','js/planeicon.js','js/point.js','js/save.js','js/scene.js','js/sim.js','js/sound.js','js/town.js','js/vtworker.js','manifest.webmanifest','night.html','night.webmanifest','phone.html','vendor/qrcode.js','vendor/three.module.min.js','vendor/vt/earcut.js','vendor/vt/pbf.js','vendor/vt/point-geometry.js','vendor/vt/vector-tile.js'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
