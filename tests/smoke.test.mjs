@@ -87,6 +87,20 @@ ok(PL.G.results.coop > 0, 'co-op bonus ' + PL.G.results.coop);
 ok(/flew farthest/.test(w.document.getElementById('rTitle').textContent) && /Wins tonight/.test(w.document.getElementById('rSub').textContent), 'party results name a winner: ' + w.document.getElementById('rTitle').textContent);
 ok(w.document.querySelectorAll('#pSeats .seat').length === 4, 'the phone card shows 4 player spots');
 ok($('rRows').children.length === 3, 'three result rows');
+// four players: a third phone joins and everyone flies again
+ph.c = { bs: 0, go: 0 };
+for (let i = 0; i < 10; i++) { sendPad('a', 0); sendPad('b', 0); sendPad('c', 0); step(1 / 60); }
+key('keydown', 'Enter'); key('keyup', 'Enter'); step(0.3);
+for (let i = 0; i < 10; i++) { sendPad('a', 0); sendPad('b', 0); sendPad('c', 0); step(1 / 60); }
+ok(PL.G.planes.length === 4, 'four players: keyboard + 3 phones = ' + PL.G.planes.length);
+for (let i = 0; i < 36; i++) { sendPad('a', 1); sendPad('b', 1); sendPad('c', 1); step(1 / 60); }
+sendPad('a', 0); sendPad('b', 0); sendPad('c', 0);
+key('keydown', 'Space'); step(0.6); key('keyup', 'Space');
+for (let i = 0; i < 30; i++) { sendPad('a', 0); sendPad('b', 0); sendPad('c', 0); step(1 / 60); }
+ok(PL.G.planes.every(p => p.state === 'fly'), 'all four planes flying');
+draws.length = 0; step(0.1); ok(draws.length >= 4 && draws.slice(-4).every(d => d[2] === 640 && d[3] === 360), 'split screen: 4 views of 640 x 360');
+t = 0; while (PL.G.mode !== 'results' && t < 240) { for (let i = 0; i < 60; i++) { sendPad('a', 0); sendPad('b', 0); sendPad('c', 0); step(1 / 60); } t++; }
+ok(PL.G.mode === 'results' && $('rRows').children.length === 4 && /flew farthest/.test($('rTitle').textContent), 'four-player flight ends with 4 rows and a winner');
 // a real town, with the map servers stubbed out
 const lat0 = 40, lon0 = -105, kx = Math.cos(lat0 * Math.PI / 180) * 111320, kz = 110574, ll = (x, z) => ({ lat: lat0 - z / kz, lon: lon0 + x / kx });
 const els = []; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (i || j) els.push({ type: 'way', tags: { building: 'apartments' }, geometry: [ll(i * 50, j * 50), ll(i * 50 + 20, j * 50), ll(i * 50 + 20, j * 50 + 20), ll(i * 50, j * 50 + 20), ll(i * 50, j * 50)] });
