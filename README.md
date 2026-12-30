@@ -51,3 +51,9 @@ Pick a destination on the title screen and the plane flies itself there along th
 - Autopilot, route following and tile math: `js/journey.js`, tested in `tests/journey.test.mjs`.
 
 Map data © OpenStreetMap contributors · © OpenMapTiles · OpenFreeMap.
+
+## Offline
+Open the game once with internet and it keeps a copy of all its files on that device (`sw.js`, written by `tools/bump.sh`), so after that it loads and plays with no internet: the made-up world, free fly, the hangar and every town you've flown before (the home town and the last 8 towns stay saved, with the stretches you flew past). Things that still need internet: loading a new town, road trips (map tiles and the route) and pairing phones (they meet on the pairing server). Keyboard, mouse and gamepads work offline.
+
+## Privacy
+No analytics, no tracking, no accounts. Progress stays in the browser. The font ships with the game, so no font request goes out. The only outside requests are the ones a feature needs: map servers when you load a new town or start a road trip, and the pairing server when phones join.

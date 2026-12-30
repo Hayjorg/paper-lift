@@ -8,7 +8,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2f6fb5">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="fonts/baloo2.css" rel="stylesheet">
 <style>
 :root{--ink:#1d2a3a;--paper:#fffdf6;--accent:#ff6b5e;--blue:#2f6fb5;--card:rgba(255,253,246,.94)}
 *{box-sizing:border-box;min-width:0}
@@ -70,6 +70,7 @@ button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 .towncard{background:#eef4fb;border-radius:18px;padding:10px 12px;margin-top:10px;display:grid;gap:6px}
 .towncard input{font:inherit;font-size:17px;border:2px solid #b9cfe6;border-radius:12px;padding:6px 10px;min-width:0;flex:1 1 200px}
 .towncard button{font-size:17px}
+.towncard button.tiny{font-size:15px;padding:4px 12px}
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .mode{background:#fff;border-radius:20px;padding:12px 14px;display:grid;gap:6px;align-content:start;box-shadow:0 2px 0 rgba(0,0,0,.05)}.mode.wide{grid-column:1/-1}.mode>b{font-size:20px;color:var(--blue)}.mode>span{font-size:15px}
 .mode input{font:inherit;font-size:17px;border:2px solid #b9cfe6;border-radius:12px;padding:6px 10px;min-width:0;flex:1 1 200px}
@@ -105,6 +106,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
       </div>
       <div class="towncard"><b>Your town</b>
         <div class="row"><input id="townName" type="text" placeholder="Mount Prospect, Illinois" aria-label="Town to fly over" autocomplete="off"><button class="q" id="townLoad">Load town</button><button class="q" id="townClear" hidden>Made-up world</button></div>
+        <div class="row" id="townRecent" hidden></div>
         <div class="small" id="townState"></div></div>
       <details class="help"><summary>How to play</summary>
         <p class="small">Keys: hold <kbd>Space</kbd> to wind up and let go to throw, arrows or <kbd>WASD</kbd> to steer, climb and dive, <kbd>Space</kbd> in the air to puff, <kbd>Shift</kbd> for the propeller, <kbd>Enter</kbd> to fly, <kbd>H</kbd> for the hangar, <kbd>P</kbd> to pause. The mouse steers like a remote: point where you want to go. Gamepads work too.</p>
@@ -151,6 +153,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </section>
 
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js?v=1798519109"></script>
+<script type="module" src="js/main.js?v=1798600946"></script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>

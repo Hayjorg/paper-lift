@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#2f6fb5">
 <title>Paper Lift controller</title>
 <meta name="claude:search" content="The phone controller for Paper Lift: point the phone at the screen like a TV remote to steer your paper plane left, right, up and down, hold the big button to wind up a throw and tap it to puff.">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="fonts/baloo2.css" rel="stylesheet">
 <style>
 :root{color-scheme:light;--c:#ff6b5e;--ink:#1d2a3a;--bg:#e8f4ff}
 *{box-sizing:border-box;min-width:0}
@@ -71,9 +71,9 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--c)}
   </section>
 </main>
 <script type="module">
-import { joinRoom, canPair } from './js/net.js?v=1798519109';
-import { pointer, lockScreen } from './js/point.js?v=1798519109';
-import { drawPlaneShape } from './js/planeicon.js?v=1798519109';
+import { joinRoom, canPair } from './js/net.js?v=1798600946';
+import { pointer, lockScreen } from './js/point.js?v=1798600946';
+import { drawPlaneShape } from './js/planeicon.js?v=1798600946';
 {
   const $ = id => document.getElementById(id);
   const store = { get(k, d) { try { const v = localStorage.getItem('paperlift.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('paperlift.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -174,10 +174,11 @@ import { drawPlaneShape } from './js/planeicon.js?v=1798519109';
     const col = getComputedStyle(document.documentElement).getPropertyValue('--c').trim() || '#ff6b5e';
     g.save(); g.translate(300 + a.steer * 230, 110 - a.pitch * 85); g.rotate(a.steer * 0.5); drawPlaneShape(g, 0, 0, 150, -Math.PI / 2 - a.pitch * 0.4, { color: '#fffdf6', fold: '#d9d3c0' }, col); g.restore();
     const live = t - lastTv < 2500;
-    $('status').textContent = !room ? '' : !room.up ? 'Connecting…' : live ? (rtt ? `connected, about ${Math.round(rtt / 2)} ms` : 'connected') : `Waiting for the big screen (${code})`;
+    $('status').textContent = !room ? '' : !room.up ? (navigator.onLine === false ? 'No internet. Phones need internet to pair with the big screen.' : 'Connecting…') : live ? (rtt ? `connected, about ${Math.round(rtt / 2)} ms` : 'connected') : `Waiting for the big screen (${code})`;
     requestAnimationFrame(loop);
   }
 }
 </script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>
