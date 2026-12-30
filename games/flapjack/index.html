@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flapjack Stack</title>
+<meta name="theme-color" content="#7a2e1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link href="../../fonts/baloo2.css" rel="stylesheet">
+<style>
+:root{--ink:#3a1d0e;--cream:#fff6e6;--red:#e2483d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#7a2e1f;font-family:'Baloo 2',system-ui,sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.over{position:fixed;inset:0;display:grid;place-items:center;padding:clamp(10px,3vw,40px);pointer-events:none}
+.over[hidden]{display:none}
+.card{pointer-events:auto;background:var(--cream);border-radius:32px;box-shadow:0 20px 60px rgba(0,0,0,.35),inset 0 -6px 0 rgba(0,0,0,.06);padding:clamp(16px,3vw,34px);width:min(1100px,100%);max-height:100%;overflow:auto}
+h1{margin:0;font-size:clamp(46px,7.5vw,104px);line-height:.9;color:#b5531f;text-shadow:0 4px 0 #f2c36b}
+h1 small{display:block;font-size:.32em;color:var(--ink);text-shadow:none;margin-top:6px;font-weight:600}
+h2{margin:0 0 6px;font-size:clamp(30px,4.4vw,58px);line-height:1}
+.lobby{display:grid;grid-template-columns:1fr auto;gap:clamp(12px,2.4vw,30px);align-items:start;margin-top:14px}
+@media (max-width:760px){.lobby{grid-template-columns:1fr}}
+.seats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:560px){.seats{grid-template-columns:repeat(2,1fr)}}
+.seat{border-radius:22px;padding:12px;min-height:clamp(120px,17vh,170px);border:4px dashed #e6c9a2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:4px;font-size:clamp(15px,1.6vw,19px);transition:transform .15s}
+.seat b{font-size:clamp(20px,2.3vw,28px)}
+.seat .key{display:inline-block;min-width:1.8em;padding:0 .4em;border-radius:10px;background:#fff;border:2px solid #e6c9a2;font-weight:800;font-size:1.4em}
+.seat.on{border:4px solid var(--c);background:color-mix(in srgb,var(--c) 22%,#fff);transform:translateY(-3px)}
+.seat.on .tag{font-weight:800;color:color-mix(in srgb,var(--c) 70%,#000)}
+.seat.bot{border-style:solid;opacity:.85}
+.seat .face{font-size:clamp(34px,4vw,52px);line-height:1}
+.qr{background:#fff;border-radius:22px;padding:12px;text-align:center;width:clamp(200px,20vw,250px)}
+.qr #pQR svg{width:100%;height:auto;display:block}
+.code{font-size:clamp(34px,3.6vw,46px);font-weight:800;letter-spacing:.18em;line-height:1}
+.small{font-size:clamp(14px,1.4vw,17px);opacity:.85}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+button,.btn{font:inherit;font-weight:800;font-size:clamp(18px,2vw,26px);border:0;border-radius:18px;padding:.4em 1.1em;background:var(--red);color:#fff;cursor:pointer;box-shadow:0 5px 0 #a42c23;text-decoration:none;display:inline-block}
+button:active,.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #a42c23}
+button.q,.btn.q{background:#f1dfc4;color:var(--ink);box-shadow:0 5px 0 #d6bd98}
+button:disabled{opacity:.45}
+.rrow{display:grid;grid-template-columns:auto 1fr auto auto;gap:14px;align-items:center;background:#fff;border-radius:18px;padding:8px 16px;margin:8px 0;border-left:10px solid var(--c);font-size:clamp(18px,2.1vw,26px)}
+.rrow.first{box-shadow:0 0 0 4px var(--c);transform:scale(1.02)}
+.rrow .pl{font-weight:800;font-size:1.3em;min-width:1.6em;text-align:center}
+.rrow .h{font-weight:800;font-size:1.3em}
+.tally{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tally span{border-radius:999px;padding:2px 14px;background:var(--c);color:#1d1208;font-weight:800}
+#hint{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(255,246,230,.92);border-radius:999px;padding:4px 16px;font-size:clamp(14px,1.5vw,18px);pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="over" id="lobby">
+  <div class="card">
+    <h1>Flapjack Stack<small>Drop pancakes on your plate. The tallest stack wins the round.</small></h1>
+    <div class="lobby">
+      <div>
+        <div class="seats" id="seats"></div>
+        <p class="small" id="howTo">Join with a phone, a key (<b>A</b>, <b>F</b>, <b>J</b> or <b>L</b>), a gamepad button, or a click. Phones press once more when ready. The game starts 3 seconds after everyone is ready.</p>
+        <div class="row">
+          <button id="startBtn">Start</button>
+          <button class="q" id="botBtn">Bots: fill empty seats</button>
+          <button class="q" id="skillBtn">Bots: normal</button>
+          <button class="q" id="musicBtn">Music: on</button>
+          <a class="btn q" href="../../night.html">All games</a>
+        </div>
+        <p class="small" id="lobbyMsg"></p>
+      </div>
+      <div class="qr" id="qrBox">
+        <div class="small"><b>Join with your phone</b></div>
+        <div id="pQR"></div>
+        <div class="code" id="pCode">····</div>
+        <div class="small" id="pState"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="over" id="results" hidden>
+  <div class="card" style="width:min(760px,100%)">
+    <h2 id="rTitle"></h2>
+    <p class="small" id="rSub"></p>
+    <div id="rRows"></div>
+    <div class="tally" id="rTally"></div>
+    <div class="row"><button id="nextBtn">Next round</button><button class="q" id="menuBtn">Menu</button><span class="small" id="rAuto"></span></div>
+  </div>
+</div>
+<div id="hint" hidden></div>
+<script src="../../vendor/qrcode.js?v=1798602218"></script>
+<script type="module" src="js/main.js?v=1798602218"></script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798602218', { scope: '../../' }).catch(() => {});</script>
+</body>
+</html>

@@ -57,3 +57,7 @@ Open the game once with internet and it keeps a copy of all its files on that de
 
 ## Privacy
 No analytics, no tracking, no accounts. Progress stays in the browser. The font ships with the game, so no font request goes out. The only outside requests are the ones a feature needs: map servers when you load a new town or start a road trip, and the pairing server when phones join.
+
+## Game Night and Flapjack Stack
+- `night.html`: the Game Night page, a Play button for each party game.
+- `games/flapjack/`: Flapjack Stack, a 1 to 4 player one-button party game. A pancake slides over your plate; drop it. Whatever hangs over is sliced off, three perfect drops in a row butter it wider, and the tallest stack after 60 seconds wins the round. Three rounds make a match. Join with a phone (scan the QR), the keys A, F, J and L, a gamepad button or a click; bots fill empty seats. Phones use the same pairing server with the topic `flapjack/v1`. Tests: `node games/flapjack/tests/sim.test.mjs` and `DEV=/path/package.json node games/flapjack/tests/smoke.test.mjs [folder for pictures]`.

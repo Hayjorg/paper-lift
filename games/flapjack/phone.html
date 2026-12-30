@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Flapjack Stack controller</title>
+<meta name="theme-color" content="#7a2e1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link href="../../fonts/baloo2.css" rel="stylesheet">
+<style>
+:root{--c:#e2483d;--ink:#3a1d0e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#7a2e1f;font-family:'Baloo 2',system-ui,sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none;touch-action:manipulation;overscroll-behavior:none}
+.wrap{min-height:100dvh;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom));gap:12px}
+.card{background:#fff6e6;border-radius:24px;padding:16px}
+h1{margin:0;font-size:34px;line-height:1;color:#b5531f}
+input{font:inherit;font-size:40px;font-weight:800;letter-spacing:.3em;text-transform:uppercase;width:100%;text-align:center;border:3px solid #e6c9a2;border-radius:16px;padding:4px}
+button{font:inherit;font-weight:800;font-size:24px;border:0;border-radius:18px;padding:.4em 1em;background:#e2483d;color:#fff;width:100%;box-shadow:0 5px 0 #a42c23}
+.top{display:flex;justify-content:space-between;align-items:center;color:#fff6e6;font-weight:700}
+.top b{font-size:22px}
+#big{flex:1;border-radius:50%/40%;background:radial-gradient(circle at 50% 35%,color-mix(in srgb,var(--c) 70%,#fff),var(--c) 60%,color-mix(in srgb,var(--c) 70%,#000));box-shadow:0 14px 0 color-mix(in srgb,var(--c) 55%,#000),0 20px 40px rgba(0,0,0,.35);font-size:clamp(44px,14vw,80px);color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.25);min-height:46vh;display:grid;place-items:center;transition:transform .05s}
+#big.down{transform:translateY(10px);box-shadow:0 4px 0 color-mix(in srgb,var(--c) 55%,#000),0 8px 20px rgba(0,0,0,.35)}
+#big small{display:block;font-size:.34em;opacity:.9}
+.info{color:#fff6e6;text-align:center;font-size:20px;min-height:1.4em}
+.small{font-size:15px;opacity:.85}
+</style>
+</head>
+<body>
+<div class="wrap" id="joinCard">
+  <div class="card">
+    <h1>Flapjack Stack</h1>
+    <p class="small">Type the 4 letters on the big screen.</p>
+    <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <p></p>
+    <button id="join">Join</button>
+    <p class="small" id="joinMsg"></p>
+  </div>
+</div>
+<div class="wrap" id="playCard" hidden>
+  <div class="top"><b id="seat">Joining…</b><span class="small" id="status"></span></div>
+  <div id="big" role="button" aria-label="Drop">Ready?</div>
+  <div class="info" id="info"></div>
+</div>
+<script type="module">
+import { joinRoom, canPair } from './js/net.js?v=1798602218';
+const $ = id => document.getElementById(id);
+const COLORS = ['#ff5e7a', '#5b7cff', '#ffc93c', '#46c47a'], NAMES = ['Strawberry', 'Blueberry', 'Banana', 'Matcha'];
+const store = { get(k, d) { try { const v = localStorage.getItem('flapjack.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('flapjack.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
+const id = store.get('id', null) || Math.random().toString(36).slice(2, 12); store.set('id', id);
+const fromHash = (location.hash.slice(1) || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+$('code').value = fromHash || store.get('code', '');
+const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+let room = null, code = '', d = 0, lastTv = 0, seat = -1, mode = '', me = null;
+const send = () => room && room.send({ k: 'pad', id, d });
+async function start() {
+  code = $('code').value.toUpperCase().replace(/[^A-Z]/g, '');
+  if (code.length !== 4) { $('joinMsg').textContent = 'The code is 4 letters.'; return; }
+  if (!canPair()) { $('joinMsg').textContent = "Open this page from the game's link to join."; return; }
+  store.set('code', code);
+  $('joinCard').hidden = true; $('playCard').hidden = false;
+  try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+  room = joinRoom(code, 'pad', onTv, () => { send(); show(); });
+  setInterval(send, 500); setInterval(show, 400);
+}
+$('join').onclick = start;
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
+if (fromHash.length === 4) start(); // scanned the code: straight in
+const big = $('big');
+const hit = e => { e.preventDefault(); d++; send(); vib(15); big.classList.add('down'); };
+big.addEventListener('pointerdown', hit);
+addEventListener('pointerup', () => big.classList.remove('down'));
+addEventListener('pointercancel', () => big.classList.remove('down'));
+function onTv(m) {
+  if (m.k === 'buzz') { if (m.id === id) vib(m.ms | 0); return; }
+  if (m.k !== 'tv') return;
+  lastTv = performance.now(); mode = m.mode;
+  seat = Array.isArray(m.seats) ? m.seats.indexOf(id) : -1;
+  me = seat >= 0 && Array.isArray(m.info) ? m.info[seat] : null;
+  show();
+}
+function show() {
+  const live = performance.now() - lastTv < 2500;
+  $('status').textContent = !room || !room.up ? (navigator.onLine === false ? 'No internet: phones need it to join' : 'Connecting…') : live ? '' : `Looking for screen ${code}`;
+  if (seat >= 0) { document.documentElement.style.setProperty('--c', COLORS[seat]); $('seat').textContent = NAMES[seat]; }
+  else $('seat').textContent = live ? (mode === 'lobby' ? 'Joining…' : 'You play next round') : 'Flapjack Stack';
+  const lbl = mode === 'lobby' ? (me && me.ready ? 'Ready!<small>waiting for the others</small>' : 'Tap when ready') : mode === 'count' ? 'Get set<small>tap to drop</small>' : mode === 'play' ? (me && me.out ? `${me.h}<small>pancakes. Nice!</small>` : 'DROP') : mode === 'results' ? 'Next<small>tap to keep going</small>' : 'Ready?';
+  if (big.dataset.l !== lbl) { big.dataset.l = lbl; big.innerHTML = lbl; }
+  $('info').textContent = me ? (mode === 'play' || mode === 'results' ? `Stack: ${me.h} · Wins: ${me.wins}` : '') : '';
+}
+</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798602218', { scope: '../../' }).catch(() => {});</script>
+</body>
+</html>
