@@ -9,7 +9,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); 
 const sw = fs.readFileSync(new URL('sw.js', root), 'utf8');
 const files = JSON.parse(sw.match(/^const FILES = (\[.*\]);$/m)[1].replace(/'/g, '"'));
 const walk = d => fs.readdirSync(new URL(d, root), { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(d + e.name + '/') : [d + e.name]);
-const need = ['index.html', 'phone.html', 'manifest.webmanifest', 'icon.svg', ...['js/', 'vendor/', 'fonts/', 'textures/'].filter(d => fs.existsSync(new URL(d, root))).flatMap(walk)].filter(f => !/\.(md|txt)$/.test(f) && !/\/\./.test(f));
+const need = [...fs.readdirSync(root).filter(f => /\.(html|webmanifest)$/.test(f)), 'icon.svg', ...['js/', 'vendor/', 'fonts/', 'textures/'].filter(d => fs.existsSync(new URL(d, root))).flatMap(walk)].filter(f => !/\.(md|txt)$/.test(f) && !/\/\./.test(f));
 const missing = need.filter(f => !files.includes(f));
 ok(!missing.length, 'the offline copy lists every game file' + (missing.length ? ': missing ' + missing.join(', ') : ` (${files.length})`));
 const gone = files.filter(f => f !== './' && !fs.existsSync(new URL(f, root)));

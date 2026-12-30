@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game Night</title>
+<meta name="theme-color" content="#141a3a">
+<link rel="manifest" href="night.webmanifest">
+<link rel="icon" href="icon.svg">
+<link href="fonts/baloo2.css" rel="stylesheet">
+<style>
+:root{--ink:#f6f3ff;--dim:#b8bde6}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#141a3a;color:var(--ink);font-family:'Baloo 2',system-ui,sans-serif}
+body{background:radial-gradient(1200px 600px at 20% -10%,#3a3f8f 0%,transparent 60%),radial-gradient(900px 500px at 100% 0%,#6a2f7a 0%,transparent 55%),#141a3a;min-height:100vh}
+#stars{position:fixed;inset:0;pointer-events:none}
+main{position:relative;max-width:1200px;margin:0 auto;padding:clamp(18px,4vw,48px)}
+h1{font-size:clamp(44px,8vw,96px);line-height:.95;margin:0;font-weight:800;letter-spacing:-.01em;text-shadow:0 6px 30px rgba(255,200,120,.35)}
+h1 span{color:#ffcf5c}
+.lead{font-size:clamp(18px,2.4vw,26px);color:var(--dim);margin:8px 0 24px}
+.steps{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 28px;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;background:rgba(255,255,255,.08);border-radius:16px;padding:10px 16px;font-size:clamp(16px,1.8vw,21px);flex:1 1 220px;display:flex;gap:10px;align-items:center}
+.steps li::before{content:counter(s);background:#ffcf5c;color:#2a1f00;font-weight:800;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;flex:none}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
+.game{border-radius:28px;overflow:hidden;background:#1f2752;box-shadow:0 18px 50px rgba(0,0,0,.35);display:flex;flex-direction:column;transition:transform .2s}
+.game:hover,.game:focus-within{transform:translateY(-4px) rotate(-.3deg)}
+.art{height:clamp(160px,22vw,230px);position:relative;overflow:hidden}
+.art svg{position:absolute;inset:0;width:100%;height:100%}
+.body{padding:16px 20px 20px;display:flex;flex-direction:column;gap:8px;flex:1}
+.body h2{margin:0;font-size:clamp(28px,3vw,38px);line-height:1}
+.body p{margin:0;color:var(--dim);font-size:clamp(16px,1.6vw,19px)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tags span{background:rgba(255,255,255,.1);border-radius:999px;padding:2px 12px;font-size:15px;font-weight:700}
+.play{margin-top:auto;display:block;text-align:center;text-decoration:none;font-weight:800;font-size:clamp(24px,2.6vw,30px);color:#2a1f00;background:#ffcf5c;border-radius:18px;padding:12px;box-shadow:0 6px 0 #c9921b}
+.play:active{transform:translateY(4px);box-shadow:0 2px 0 #c9921b}
+.play:focus-visible{outline:4px solid #fff;outline-offset:3px}
+.note{background:rgba(255,255,255,.06);border:2px dashed rgba(255,255,255,.2)}
+.note .play{background:rgba(255,255,255,.14);color:var(--ink);box-shadow:none;font-size:20px}
+footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.game{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<main>
+  <h1>Game <span>Night</span></h1>
+  <p class="lead">Party games for the big screen. Up to 4 players, and your phones are the controllers.</p>
+  <ol class="steps">
+    <li>Open a game on the TV or laptop.</li>
+    <li>Everyone scans the code on screen with their phone camera.</li>
+    <li>Hit Play. Keyboards and gamepads can join too.</li>
+  </ol>
+  <section class="games">
+    <article class="game">
+      <div class="art" style="background:linear-gradient(#7cc8f6,#bfe6ff 60%,#8fd06a 60%)">
+        <svg viewBox="0 0 400 220" aria-hidden="true">
+          <circle cx="330" cy="50" r="26" fill="#fff6c9"/>
+          <g fill="#fff" opacity=".9"><ellipse cx="80" cy="60" rx="46" ry="14"/><ellipse cx="110" cy="52" rx="30" ry="16"/><ellipse cx="260" cy="90" rx="38" ry="11"/></g>
+          <g fill="#6aa0d8" opacity=".55"><rect x="40" y="120" width="26" height="22"/><rect x="74" y="104" width="34" height="38"/><rect x="300" y="110" width="40" height="32"/><rect x="346" y="96" width="22" height="46"/></g>
+          <path d="M110 170 q60 -40 120 -60" stroke="#fff" stroke-width="3" stroke-dasharray="6 8" fill="none" opacity=".8"/>
+          <g transform="translate(250 92) rotate(-14)"><path d="M0 0 L64 14 L8 22 Z" fill="#fff"/><path d="M8 22 L64 14 L18 30 Z" fill="#dfe9f5"/><path d="M0 0 L8 22 L18 30" fill="none" stroke="#9fb6cf" stroke-width="1.5"/></g>
+          <g><circle cx="190" cy="60" r="11" fill="#ff6b5e"/><path d="M190 71 q2 10 -2 18" stroke="#555" fill="none"/><circle cx="214" cy="48" r="9" fill="#ffbf2e"/><path d="M214 57 q-2 9 1 15" stroke="#555" fill="none"/></g>
+        </svg>
+      </div>
+      <div class="body">
+        <h2>Paper Lift</h2>
+        <p>Throw a paper plane and ride the rising air. Point your phone at the screen to steer. Fly over your real hometown.</p>
+        <div class="tags"><span>1 to 4 players</span><span>Farthest flight wins</span><span>Works offline</span></div>
+        <a class="play" href="./">Play</a>
+      </div>
+    </article>
+    <article class="game">
+      <div class="art" style="background:linear-gradient(#0c6b86,#11a3b8 55%,#f0d9a0 55%)">
+        <svg viewBox="0 0 400 220" aria-hidden="true">
+          <g fill="#ffffff" opacity=".25"><circle cx="60" cy="40" r="8"/><circle cx="74" cy="20" r="5"/><circle cx="340" cy="60" r="10"/><circle cx="356" cy="34" r="6"/></g>
+          <rect x="40" y="150" width="320" height="22" rx="8" fill="#b9874f"/><rect x="40" y="150" width="320" height="6" rx="3" fill="#d6a76a"/>
+          <ellipse cx="200" cy="172" rx="70" ry="6" fill="#000" opacity=".15"/>
+          <circle cx="200" cy="108" r="48" fill="#bfefff" opacity=".35" stroke="#fff" stroke-width="3"/>
+          <g fill="#ff8a7a"><circle cx="200" cy="104" r="20"/><path d="M184 112 q-10 14 -2 22 M192 118 q-4 14 4 20 M208 118 q4 14 -4 20 M216 112 q10 14 2 22" stroke="#ff8a7a" stroke-width="6" stroke-linecap="round" fill="none"/></g>
+          <circle cx="193" cy="100" r="4" fill="#fff"/><circle cx="207" cy="100" r="4" fill="#fff"/><circle cx="194" cy="101" r="2" fill="#222"/><circle cx="208" cy="101" r="2" fill="#222"/>
+          <path d="M178 70 q22 -16 44 0" fill="#3d5afe" stroke="#2a3fd0" stroke-width="2"/>
+          <g transform="translate(320 140)"><path d="M-16 0 a16 12 0 0 1 32 0 z" fill="#f6e7c8"/><circle cx="0" cy="-4" r="4" fill="#fff"/></g>
+          <circle cx="90" cy="138" r="18" fill="#bfefff" opacity=".35" stroke="#fff" stroke-width="2"/><circle cx="90" cy="138" r="8" fill="#18c6a4"/>
+        </svg>
+      </div>
+      <div class="body">
+        <h2>Octopi in the Neighborhood</h2>
+        <p>Roll an octopus in a ball by tilting your phone like a tray. Race, Sumo raft, Pearl grab and Golden shell.</p>
+        <div class="tags"><span>1 to 4 players</span><span>Bots fill empty seats</span><span>Works offline</span></div>
+        <a class="play" href="../octopi-in-the-neighborhood-/">Play</a>
+      </div>
+    </article>
+    <article class="game note">
+      <div class="art" style="background:linear-gradient(135deg,#f7c873,#e08a3c)">
+        <svg viewBox="0 0 400 220" aria-hidden="true">
+          <rect x="120" y="96" width="160" height="62" rx="16" fill="#8b5a2b"/><rect x="132" y="84" width="136" height="20" rx="10" fill="#f3d27a"/>
+          <rect x="176" y="60" width="48" height="34" rx="10" fill="#6b4320"/><rect x="220" y="70" width="80" height="12" rx="6" fill="#6b4320"/>
+          <g fill="#3b2a1a"><circle cx="146" cy="164" r="14"/><circle cx="200" cy="164" r="14"/><circle cx="254" cy="164" r="14"/></g>
+          <path d="M110 150 h180" stroke="#3b2a1a" stroke-width="6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="body">
+        <h2>Tread and Butter</h2>
+        <p>Co-op tanks in a kitchen gone wild, with Burger Blitz rounds. It runs from its own desktop download on the PC, so start it there.</p>
+        <div class="tags"><span>Co-op tanks</span><span>Desktop app</span></div>
+        <span class="play" aria-disabled="true">Open it on the PC</span>
+      </div>
+    </article>
+  </section>
+  <footer><span>Works with no internet once each game has been opened here, except pairing phones, which needs internet.</span><span>No ads, no accounts, no tracking.</span></footer>
+</main>
+<script>
+// a few slow twinkling stars; stops when the tab is hidden
+(() => {
+  const c = document.getElementById('stars'), x = c.getContext('2d'); let w, h, s = [];
+  const size = () => { w = c.width = innerWidth; h = c.height = innerHeight; s = Array.from({ length: Math.round(w * h / 9000) }, () => ({ x: Math.random() * w, y: Math.random() * h * .7, r: Math.random() * 1.4 + .3, p: Math.random() * 6 })); };
+  size(); addEventListener('resize', size);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const draw = t => { x.clearRect(0, 0, w, h); for (const q of s) { x.globalAlpha = .35 + .4 * Math.sin(t / 900 + q.p); x.fillStyle = '#fff'; x.beginPath(); x.arc(q.x, q.y, q.r, 0, 7); x.fill(); } if (!still) requestAnimationFrame(draw); };
+  requestAnimationFrame(draw);
+})();
+</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ h3{margin:.2em 0;font-size:22px}
 p{margin:.3em 0}
 button{font:inherit;font-weight:800;font-size:clamp(18px,2.6vh,26px);border:0;border-radius:18px;padding:.45em 1em;background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.15)}
 button.q{background:#e9eef6;color:var(--ink)}
+a.btnlink{font-weight:800;font-size:clamp(18px,2.6vh,26px);border-radius:18px;padding:.45em 1em;background:#e9eef6;color:var(--ink);text-decoration:none;box-shadow:0 4px 0 rgba(0,0,0,.15);display:inline-block}
 button:disabled{opacity:.45;cursor:default}
 button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
@@ -125,7 +126,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
       <div class="small" id="pUrl"></div>
       <div class="small">Each phone that joins gets its own plane and its own part of the screen. Point the phone at the screen like a remote: point left or right to turn, up to climb, down to dive.</div>
     </div>
-      <div class="row"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button></div>
+      <div class="row"><button class="q" id="bMusic">Music</button><button class="q" id="bSfx">Sound</button><button class="q" id="bReset">Start over</button><a class="q btnlink" href="night.html">All games</a></div>
     </div>
   </div>
 </section>
@@ -157,7 +158,7 @@ kbd{background:#e9eef6;border-radius:6px;padding:0 6px;font-family:inherit;font-
 </section>
 
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js?v=1798601231"></script>
+<script type="module" src="js/main.js?v=1798601326"></script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>
 </html>
