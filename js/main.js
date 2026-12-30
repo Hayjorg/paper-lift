@@ -1,15 +1,17 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798519109';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798519109';
-import { createScene } from './scene.js?v=1798519109';
-import { drawPlaneShape } from './planeicon.js?v=1798519109';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798519109';
-import { load, save } from './save.js?v=1798519109';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798519109';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798519109';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798519109';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798600946';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798600946';
+import { createScene } from './scene.js?v=1798600946';
+import { drawPlaneShape } from './planeicon.js?v=1798600946';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798600946';
+import { load, save } from './save.js?v=1798600946';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798600946';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798600946';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798600946';
+import { getMap, putMap, moveOld, prune } from './mapstore.js?v=1798600946';
 
 const $ = id => document.getElementById(id);
+const online = () => navigator.onLine !== false;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const cv = $('game');
 const V = createScene(cv, globalThis.__paperLiftRenderer ? { renderer: globalThis.__paperLiftRenderer } : {});
@@ -116,7 +118,7 @@ const phoneCount = () => livePhones().length;
 function pairState() {
   if (!canPair()) return;
   const n = phoneCount();
-  $('pState').textContent = !room || !room.up ? 'Connecting to the pairing server…' : n ? `${n} phone${n > 1 ? 's' : ''} connected` : 'Ready for phones';
+  $('pState').textContent = !online() && !n ? 'No internet, so phones can\'t pair right now. Keyboard, mouse and gamepads still work.' : !room || !room.up ? 'Connecting to the pairing server…' : n ? `${n} phone${n > 1 ? 's' : ''} connected` : 'Ready for phones';
 }
 function buzz(ctl, ms) { if (room && ctl && ctl !== 'local' && !ctl.startsWith('pad')) room.send({ k: 'buzz', id: ctl, ms }); }
 // Who flies: every connected phone, plus the keyboard / mouse / first gamepad if used lately or if no phone is here.
@@ -219,8 +221,7 @@ function moreTown(planes) {
   if (!next) return;
   const T = town, key = 'paperlift.tile2.' + T.lat.toFixed(5) + ',' + T.lon.toFixed(5) + '.' + next.key;
   T.tiles.set(next.key, 'loading'); tileBusy = true;
-  let cached = null; try { cached = JSON.parse(localStorage.getItem(key)); } catch (e) {}
-  (cached ? Promise.resolve(cached) : fetchTile(T, next.i, next.j).then(m => { try { localStorage.setItem(key, JSON.stringify(m)); } catch (e) {} return m; }))
+  getMap(key).then(cached => cached || (online() ? fetchTile(T, next.i, next.j).then(m => { putMap(key, m); return m; }) : Promise.reject(new Error('offline'))))
     .then(m => {
       if (town !== T) return;
       T.tiles.set(next.key, 'done');
@@ -270,7 +271,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798519109', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798600946', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;
@@ -314,6 +315,7 @@ async function startTrip(resume = false) {
   unlock();
   const st = $('tripState');
   if (!town) { st.textContent = 'Load a start town above first.'; return; }
+  if (!online()) { st.textContent = 'Road trips need internet for the map along the way. Free fly and towns you\'ve flown before work offline.'; return; }
   let dest, from = null, alt0 = null;
   try {
     if (resume && S.trip) { dest = S.trip.dest; from = S.trip.here; alt0 = S.trip.alt; $('tripHours').value = String(S.trip.hours); $('tripPlane').value = S.trip.big ? 'big' : 'paper'; }
@@ -567,26 +569,56 @@ function townUI(msg) {
   $('townClear').hidden = !town; $('osm').hidden = !town;
   if (S.town && !$('townName').value) $('townName').value = S.town.q || '';
 }
-function loadCached(t) { try { const raw = localStorage.getItem(cacheKey(t.lat, t.lon)); if (raw) return JSON.parse(raw); } catch (e) {} return null; }
+const norm = v => String(v || '').trim().toLowerCase();
+// towns flown lately, newest first; the home town always stays. Their map data is kept for offline flying.
+function knownTown(q) { const n = norm(q); return (S.recent || []).find(t => norm(t.q) === n || norm(t.name) === n || norm(t.name).split(',')[0] === n) || null; }
+function remember(t) {
+  const same = x => Math.abs(x.lat - t.lat) < 1e-4 && Math.abs(x.lon - t.lon) < 1e-4;
+  const home = norm(t.q) === norm(HOME_TOWN) || (S.recent || []).some(x => x.home && same(x));
+  const rest = (S.recent || []).filter(x => !same(x));
+  const homes = rest.filter(x => x.home).slice(0, 1), others = rest.filter(x => !x.home);
+  S.recent = [{ q: t.q, name: t.name, lat: t.lat, lon: t.lon, home }, ...homes, ...others].slice(0, 9);
+  save(S); prune(S.recent); recentUI();
+}
+function recentUI() {
+  const box = $('townRecent'); if (!box) return;
+  const list = (S.recent || []).filter(t => !S.town || Math.abs(t.lat - S.town.lat) > 1e-4 || Math.abs(t.lon - S.town.lon) > 1e-4).slice(0, 5);
+  box.replaceChildren(...list.map(t => { const b = document.createElement('button'); b.className = 'q tiny'; b.textContent = String(t.name).split(',')[0]; b.title = 'Fly over ' + t.name; b.onclick = () => { $('townName').value = t.q; loadTown(t.q); }; return b; }));
+  box.hidden = !list.length;
+}
+function offlineTowns() { const names = (S.recent || []).map(t => String(t.name).split(',')[0]); return names.length ? `You're offline. Towns you've flown before still load: ${names.slice(0, 4).join(', ')}.` : "You're offline. Real towns need internet the first time; after that they load anywhere."; }
 async function loadTown(q) {
   if (townBusy) return; townBusy = true; $('townLoad').disabled = true;
   try {
     townUI('Looking up ' + q + '…');
-    const g = await geocode(q);
-    let map = loadCached(g);
-    if (!map) { townUI(`Found ${g.name}. Loading its buildings and streets…`); map = await fetchTown(g.lat, g.lon); try { localStorage.setItem(cacheKey(g.lat, g.lon), JSON.stringify(map)); } catch (e) {} }
-    town = shapeTown(map); S.town = { q, name: g.name, lat: g.lat, lon: g.lon }; S.townOff = false; save(S); demo = null; V.spotKey = '';
+    let g = knownTown(q);
+    if (!g) { if (!online()) throw new Error(offlineTowns()); g = await geocode(q); }
+    let map = await getMap(cacheKey(g.lat, g.lon));
+    if (!map) {
+      if (!online()) throw new Error(offlineTowns());
+      townUI(`Found ${g.name}. Loading its buildings and streets…`); map = await fetchTown(g.lat, g.lon); await putMap(cacheKey(g.lat, g.lon), map);
+    }
+    town = shapeTown(map); S.town = { q, name: g.name, lat: g.lat, lon: g.lon }; S.townOff = false; remember(S.town); demo = null; V.spotKey = '';
     townUI(`Loaded ${town.buildings.length} buildings in ${g.name}. Map data © OpenStreetMap contributors.`); sfx.buy();
-  } catch (e) { townUI(String(e && e.message || e).includes('fetch') ? "Couldn't reach the map servers. Real towns load on the GitHub Pages version of the game." : (e.message || 'Something went wrong loading that town.')); }
+  } catch (e) { const m = String(e && e.message || e); townUI(!online() ? offlineTowns() : m.includes('fetch') ? "Couldn't reach the map servers. Real towns load on the GitHub Pages version of the game." : (m || 'Something went wrong loading that town.')); }
   townBusy = false; $('townLoad').disabled = false;
 }
 $('townLoad').onclick = () => { const q = $('townName').value.trim(); if (q) loadTown(q); };
 $('townName').addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Enter') { const q = $('townName').value.trim(); if (q) loadTown(q); } });
-$('townClear').onclick = () => { town = null; S.town = null; S.townOff = true; save(S); demo = null; V.spotKey = ''; townUI(); };
+$('townClear').onclick = () => { town = null; S.town = null; S.townOff = true; save(S); demo = null; V.spotKey = ''; townUI(); recentUI(); };
 // the home town of the game: Mount Prospect, Illinois, unless the player picked another town or the made-up world
 const HOME_TOWN = 'Mount Prospect, Illinois';
-if (S.town) { const m = loadCached(S.town); if (m) town = shapeTown(m); else loadTown(S.town.q || S.town.name); }
-else if (!S.townOff && canPair()) loadTown(HOME_TOWN);
+(async () => {
+  await moveOld();
+  if (S.town) {
+    const m = await getMap(cacheKey(S.town.lat, S.town.lon));
+    if (m) { if (!town) { town = shapeTown(m); demo = null; V.spotKey = ''; } remember(S.town); if (G.mode === 'title') townUI(); }
+    else loadTown(S.town.q || S.town.name);
+  } else if (!S.townOff && canPair()) loadTown(HOME_TOWN);
+  recentUI();
+})();
+addEventListener('online', () => { pairState(); if (G.mode === 'title') townUI(); });
+addEventListener('offline', () => { pairState(); if (G.mode === 'title' && !town) townUI(offlineTowns()); });
 
 window.__paperLift = { G, S: () => S, town: () => town, loadTown, startFlight, primary, openHangar, closeHangar, showTitle, inputFor, V, liftAt };
 setupPairing();
