@@ -1,7 +1,7 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798603092';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798603092';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798603092';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798603430';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798603430';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798603430';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
@@ -86,10 +86,12 @@ function dropFor(i) {
     float(i, e.lost ? `Oops! Lost ${e.lost}` : 'Oops!', '#fff'); sfx.miss(); buzz(i, 300); C.shake = 0.6;
   } else {
     sfx.plop(e.level);
+    const newBest = P.best > 0 && height(P) === P.best + 1;
+    if (newBest) { float(i, 'New best!', '#ffffff'); sfx.butter(); buzz(i, 80); }
     if (e.t === 'cut') { G.fx.push({ col: i, kind: 'piece', x: e.cut.x, y: e.level * H, w: e.cut.w, vx: Math.sign(e.cut.x - top(P).x) * 0.35, vy: 0.3, r: 0, vr: Math.sign(e.cut.x - top(P).x) * 4, life: 2 }); sfx.cut(); buzz(i, 25); }
     else {
       top(P).syrup = true; if (e.butter) top(P).butter = true;
-      float(i, e.butter ? 'Butter! Wider!' : e.streak > 1 ? `Perfect x${e.streak}` : 'Perfect!', '#fff3b0');
+      if (!newBest) float(i, e.butter ? 'Butter! Wider!' : e.streak > 1 ? `Perfect x${e.streak}` : 'Perfect!', '#fff3b0');
       for (let k = 0; k < 14; k++) G.fx.push({ col: i, kind: 'spark', x: top(P).x + (Math.random() - 0.5) * top(P).w, y: e.level * H + H, vx: (Math.random() - 0.5) * 0.8, vy: 0.4 + Math.random() * 0.8, life: 0.7 + Math.random() * 0.4 });
       if (e.butter) sfx.butter(); else sfx.perfect(e.streak); buzz(i, e.butter ? 120 : 50);
     }
