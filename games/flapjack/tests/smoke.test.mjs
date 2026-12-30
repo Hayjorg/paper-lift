@@ -79,5 +79,20 @@ step(16);
 ok(F.G.mode === 'lobby' && F.G.seats.length === 2 && F.G.seats.every(s => !s.ready), 'back to the lobby, bots gone, everyone presses ready again');
 // a phone that goes quiet gives its seat back
 step(10); await new Promise(r => setTimeout(r, 400)); ok(F.G.seats.length === 1, 'a phone that left frees its seat');
+// four phones, no bots: a fifth phone is turned away
+F.toLobby(); F.G.seats.length = 0; step(0.2);
+const pads = { p1: 0, p2: 0, p3: 0, p4: 0, p5: 0 };
+for (const id of Object.keys(pads)) fromPhone({ k: 'pad', id, d: 0 });
+step(0.3);
+ok(F.G.seats.length === 4 && F.G.seats.every(s => s.kind === 'phone') && !F.G.seats.some(s => s.id === 'p5'), 'four phones take the four seats; a fifth is turned away');
+for (const id of ['p1', 'p2', 'p3', 'p4']) fromPhone({ k: 'pad', id, d: ++pads[id] });
+step(3.5); step(4);
+ok(F.G.mode === 'play' && F.G.round.players.length === 4 && F.G.seats.every(s => s.kind === 'phone'), 'a four-phone round with no bots');
+// sloppy human timing: each phone drops about every 1.2 s wherever the pancake is
+let tt = 0; while (F.G.mode === 'play' && tt < 70) { tt += 1 / 60; for (const [k, id] of ['p1', 'p2', 'p3', 'p4'].entries()) if (Math.random() < 1 / 72) fromPhone({ k: 'pad', id, d: ++pads[id] }); for (const id of ['p1', 'p2', 'p3', 'p4']) fromPhone({ k: 'pad', id, d: pads[id] }); step(1 / 60); }
+const misses = F.G.round.players.reduce((a, P) => a + P.misses, 0);
+ok(F.G.mode === 'results' && misses > 0 && F.G.round.players.every(P => !P.out || P.wait > 0), `sloppy players miss (${misses} misses) and keep getting fresh plates; the round still ends`);
+ok($('rRows').children.length === 4, 'four rows in the results');
+step(0.3); snap('4-four-phones');
 ok(!errors.length, 'no page errors ' + errors.slice(0, 2).join(' | '));
 console.log(fails ? `${fails} failed` : 'smoke ok'); process.exit(fails ? 1 : 0);

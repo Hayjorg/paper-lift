@@ -1,7 +1,7 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798603430';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798603430';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798603430';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798606667';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798606667';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798606667';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
@@ -153,7 +153,7 @@ function tellPhones() {
   // a phone that went quiet for 8 seconds in the lobby gives its seat back
   if (G.mode === 'lobby') { const gone = G.seats.findIndex(s => s.kind === 'phone' && (!phones.get(s.id) || now() - phones.get(s.id).last > 8000)); if (gone >= 0) { phones.delete(G.seats[gone].id); leave(gone); } }
   const R = G.round;
-  room.send({ k: 'tv', mode: G.mode, seats: G.seats.map(s => s.kind === 'phone' ? s.id : null), info: G.seats.map((s, i) => { const P = R && R.players[i]; return { ready: !!s.ready, h: P && !P.out ? height(P) : 0, b: P ? score(P) : 0, out: !!(P && P.out), wins: G.wins[i] }; }) });
+  room.send({ k: 'tv', mode: G.mode, full: G.seats.length >= 4 && !G.seats.some(s => s.kind === 'bot'), seats: G.seats.map(s => s.kind === 'phone' ? s.id : null), info: G.seats.map((s, i) => { const P = R && R.players[i]; return { ready: !!s.ready, h: P && !P.out ? height(P) : 0, b: P ? score(P) : 0, out: !!(P && P.out), wins: G.wins[i] }; }) });
   pairState();
 }
 function buzz(i, ms) { const s = G.seats[i]; if (room && s && s.kind === 'phone') room.send({ k: 'buzz', id: s.id, ms }); }
@@ -261,6 +261,12 @@ function drawColumn(i, n, dt) {
     if (yy > Hh + ph) continue;
     pancake(sx(p.x - p.w / 2), yy, p.w * sc, ph, k, p);
   }
+  // a little steam off the fresh top pancake
+  if (!P.out && P.stack.length > 1) {
+    const tp = top(P), ty = sy(P.stack.length * H) - 4;
+    cx.strokeStyle = 'rgba(255,255,255,.35)'; cx.lineWidth = 3; cx.lineCap = 'round';
+    for (let k = -1; k <= 1; k++) { const bx = sx(tp.x + k * tp.w * 0.25), ph2 = G.t * 1.6 + k * 2 + i; cx.beginPath(); for (let j = 0; j <= 8; j++) { const yy = ty - j * ph * 0.22, xx = bx + Math.sin(ph2 + j * 0.8) * ph * 0.18; j ? cx.lineTo(xx, yy) : cx.moveTo(xx, yy); } cx.globalAlpha = 0.5 + 0.3 * Math.sin(ph2); cx.stroke(); cx.globalAlpha = 1; }
+  }
   // the sliding pancake, with its shadow on the stack
   if (!P.out && (G.mode === 'play' || G.mode === 'count')) {
     const m = P.mover, my = sy((P.stack.length + 1.6) * H) - Math.sin(G.t * 6) * 2;
@@ -292,6 +298,13 @@ function drawTimer() {
   cx.strokeStyle = left < 10 ? '#e2483d' : '#b5531f'; cx.lineWidth = r * 0.18; cx.beginPath(); cx.arc(x, y, r * 0.8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left / R.time); cx.stroke();
   cx.fillStyle = left < 10 ? '#e2483d' : '#3a1d0e'; cx.font = `800 ${Math.round(r * (left < 10 ? 0.9 + 0.1 * Math.sin(G.t * 12) : 0.85))}px 'Baloo 2', sans-serif`; cx.textAlign = 'center'; cx.fillText(String(Math.ceil(left)), x, y + r * 0.3);
 }
+function drawHurry() {
+  const R = G.round, left = R.time - R.t; if (left > 10 || left < 7.6) return;
+  const a = Math.min(1, (left - 7.6) / 0.6) * Math.min(1, (10 - left) / 0.3);
+  cx.globalAlpha = a; cx.textAlign = 'center'; cx.font = `800 ${Math.round(Math.min(W, Hh) * 0.09)}px 'Baloo 2', sans-serif`;
+  cx.lineWidth = 9; cx.strokeStyle = 'rgba(80,30,5,.65)'; cx.fillStyle = '#fff3b0';
+  cx.strokeText('Last 10 seconds!', W / 2, Hh * 0.36); cx.fillText('Last 10 seconds!', W / 2, Hh * 0.36); cx.globalAlpha = 1;
+}
 function drawCount() {
   const go = G.mode === 'play', n = Math.ceil(G.count - 0.2), txt = go || n <= 0 ? 'Stack!' : String(n), f = go ? 1 - G.round.t / 0.7 : G.count % 1;
   if (go) cx.globalAlpha = Math.max(0, f);
@@ -300,12 +313,18 @@ function drawCount() {
   cx.strokeText(txt, W / 2, Hh * 0.5); cx.fillText(txt, W / 2, Hh * 0.5); cx.globalAlpha = 1;
 }
 function drawLobbyBack(dt) {
-  // a demo stack that keeps building behind the lobby
-  if (!G.demo || G.demo.out || height(G.demo) > 26) { G.demo = newPlayer(0); G.demoBot = makeBot('tricky'); }
-  const P = G.demo; if (G.demoBot(P, dt)) drop(P);
-  const m = P.mover, t = top(P), r = (t.w + m.w) / 2 + 0.06; m.x += m.dir * 0.9 * dt; if (m.x > t.x + r) { m.x = t.x + r; m.dir = -1; } if (m.x < t.x - r) { m.x = t.x - r; m.dir = 1; }
-  const sc = Math.min(W, Hh) * 0.3, ph = H * sc, ground = Hh * 0.95, mid = W * 0.5, cam = Math.max(0, height(P) * H - 1.2);
-  for (let k = 0; k < P.stack.length; k++) { const p = P.stack[k]; pancake(mid + (p.x - p.w / 2) * sc, ground - ((k + 1) * H - cam) * sc, p.w * sc, ph, k, p); }
+  // two demo stacks build at the sides of the screen behind the lobby card
+  G.demos = G.demos || [0, 1].map(() => ({ P: newPlayer(0), bot: makeBot('tricky') }));
+  const sc = Math.min(W * 0.16, Hh * 0.22), ph = H * sc, ground = Hh * 0.97;
+  G.demos.forEach((d, n) => {
+    if (d.P.out || height(d.P) > 18) { d.P = newPlayer(0); d.bot = makeBot(n ? 'normal' : 'tricky'); }
+    const P = d.P; if (d.bot(P, dt)) drop(P);
+    const m = P.mover, t = top(P), r = (t.w + m.w) / 2 + 0.06; m.x += m.dir * 0.8 * dt; if (m.x > t.x + r) { m.x = t.x + r; m.dir = -1; } if (m.x < t.x - r) { m.x = t.x - r; m.dir = 1; }
+    const mid = n ? W - sc * 0.75 : sc * 0.75, cam = Math.max(0, height(P) * H - (Hh * 0.75) / sc);
+    cx.fillStyle = '#fff'; rr(mid - sc * 0.6, ground - (0 - cam) * sc, sc * 1.2, ph * 0.7, ph * 0.35); cx.fill();
+    for (let k = 0; k < P.stack.length; k++) { const p = P.stack[k]; pancake(mid + (p.x - p.w / 2) * sc, ground - ((k + 1) * H - cam) * sc, p.w * sc, ph, k, p); }
+    pancake(mid + (m.x - m.w / 2) * sc, ground - ((P.stack.length + 1.6) * H - cam) * sc, m.w * sc, ph, P.stack.length);
+  });
 }
 
 /* ---------- main loop ---------- */
@@ -334,7 +353,7 @@ function frame() {
   // draw
   bg();
   if (G.mode === 'lobby') drawLobbyBack(dt);
-  else if (G.round) { const n = G.round.players.length; for (let i = 0; i < n; i++) drawColumn(i, n, dt); if (G.mode !== 'results') drawTimer(); if (G.mode === 'count' || (G.mode === 'play' && G.round.t < 0.7)) drawCount(); }
+  else if (G.round) { const n = G.round.players.length; for (let i = 0; i < n; i++) drawColumn(i, n, dt); if (G.mode !== 'results') { drawTimer(); if (G.mode === 'play') drawHurry(); } if (G.mode === 'count' || (G.mode === 'play' && G.round.t < 0.7)) drawCount(); }
   for (const f of G.fx) if (f.kind === 'conf') { cx.save(); cx.translate(f.sx, f.sy); cx.rotate(f.r); cx.fillStyle = f.c; cx.fillRect(-5, -3, 10, 6); cx.restore(); }
   requestAnimationFrame(frame);
 }
