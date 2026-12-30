@@ -19,9 +19,9 @@ export const PLANES = [
 export const SPOTS = [
   { id: 'yard', name: 'Backyard Fence', cost: 0, h: 3, gap: 1.0, lift: 1.25, top: 1.0, balloons: 1.0,
     kinds: ['grill', 'patio', 'dryer'], theme: 'yard', blurb: 'Where every pilot starts.' },
-  { id: 'barn', name: 'Barn Loft', cost: 200, h: 9, gap: 0.95, lift: 1.12, top: 1.3, balloons: 1.15,
+  { id: 'barn', name: 'Barn Loft', cost: 200, h: 9, gap: 0.95, lift: 1.3, top: 1.3, balloons: 1.15,
     kinds: ['field', 'hay', 'silo'], theme: 'barn', blurb: 'Warm fields push the air up all afternoon.' },
-  { id: 'tower', name: 'Water Tower', cost: 700, h: 20, gap: 0.9, lift: 1.25, top: 1.6, balloons: 1.25,
+  { id: 'tower', name: 'Water Tower', cost: 700, h: 20, gap: 0.9, lift: 1.35, top: 1.6, balloons: 1.25,
     kinds: ['lot', 'chimney', 'field'], theme: 'town', blurb: 'Hot parking lots and a smoky old factory.' },
   { id: 'roof', name: 'City Rooftop', cost: 1600, h: 42, gap: 0.85, lift: 1.4, top: 2.0, balloons: 1.4,
     kinds: ['vent', 'grate', 'stack'], theme: 'city', blurb: 'Steam vents and subway grates everywhere.' },
