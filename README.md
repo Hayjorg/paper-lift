@@ -15,7 +15,8 @@ Working name, not yet checked for conflicts.
 - Games open inside the hub page (`?night=1`), so the phones never pair again. Each game's `net.js` hands its pad messages over to `night/bridge.js` there; a press on a menu button clicks it, a press anywhere else is the game's own button.
 - Tuning (`night/aim.js`): about 36 degrees of turn crosses the screen at speed 1; pointing past an edge slides the center along so the cursor never gets lost; a one-euro filter on the big screen (Steadiness 1 to 5 on the phone); the spot you pressed on is held for 120 ms so the tap's jolt doesn't move it; presses snap to the nearest button within 36 px.
 - Adding a game: call `nightRoom(onMsg, onState, adapt)` from its `joinRoom` when `inNight()`, with `adapt` turning `{ id, x, y, a, n }` into the game's pad message, and add a card with `data-game` to `night.html`.
-- Tests: `node night/tests/aim.test.mjs`, `DEV=/path/package.json node night/tests/night.test.mjs`, `DEV=... node night/tests/remote.test.mjs`.
+- Party playlist (`night/party.js`): Start the party plays every `data-game` card once, in shelf order, with `?party=1` (Flapjack plays one round). When a match ends the game calls `nightResult(ranks)` from `night/bridge.js` with `[{ id: phone id, place }]`; the hub gives n points for 1st, n-1 for 2nd and so on, shows the scoreboard with a crown on the leader, then opens the next game. The house button ends the party. A game that never reports holds the party until the house button.
+- Tests: `node night/tests/party.test.mjs`, `node night/tests/aim.test.mjs`, `DEV=/path/package.json node night/tests/night.test.mjs`, `DEV=... node night/tests/remote.test.mjs`.
 
 ## The loop
 - **Updrafts** rise from grills, warm fields, silos, chimneys, steam vents and whale spouts. Fly into one and the air carries you up. Slow down with the nose a little up to stay in it longer. Catch the next one within 4 seconds to build a chain.

@@ -1,8 +1,10 @@
 // Pairing: phones and the big screen meet in a WebSocket room on Hayden's Cloudflare relay
 // (the same one Tin Tread uses; it only lets in pages hosted on hayjorg.github.io).
 // Messages are absolute state, so a lost one never breaks input.
-import { inNight, nightRoom } from '../night/bridge.js?v=1798864882';
-import { steer } from '../night/aim.js?v=1798864882';
+import { inNight, nightRoom } from '../night/bridge.js?v=1798907950';
+export { inParty, nightResult } from '../night/bridge.js?v=1798907950';
+export { ranksFrom } from '../night/party.js?v=1798907950';
+import { steer } from '../night/aim.js?v=1798907950';
 export const RELAY = 'wss://tintread-relay.crux-hayjorg.workers.dev';
 export const canPair = () => location.protocol === 'https:' && /(^|\.)hayjorg\.github\.io$/.test(location.hostname)
   || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);

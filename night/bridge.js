@@ -4,8 +4,11 @@
 // phones connected the whole night, so moving between games never needs a new code.
 // Menus: the remote's cursor hovers and clicks the game's own buttons. A press over a button
 // clicks it; a press anywhere else goes to the game as its normal button press.
-import { pointerUI } from './pointer-ui.js?v=1798864882';
+import { pointerUI } from './pointer-ui.js?v=1798907950';
 
+export const inParty = () => /[?&]party=1\b/.test(location.search);
+// a game tells the hub who placed where ({ id: phone id, place: 1 is best }) when its match ends
+export function nightResult(ranks) { if (!inNight()) return; try { window.parent.postMessage({ night: 'result', ranks }, location.origin); } catch (e) {} }
 export const inNight = () => { try { return window.parent !== window && /[?&]night=1\b/.test(location.search) && window.parent.location.origin === location.origin; } catch (e) { return false; } };
 
 // adapt(r) turns one remote { id, x, y (-1..1), a (held for the game), n (game presses so far) }

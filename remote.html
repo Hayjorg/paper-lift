@@ -59,9 +59,9 @@ input[type=range]{width:50%}input[type=checkbox]{width:26px;height:26px;accent-c
   </section>
 </main>
 <script type="module">
-import { joinNight, canPair } from './night/relay.js?v=1798864882';
-import { clutch, COLORS, NAMES } from './night/aim.js?v=1798864882';
-import { pointer, lockScreen } from './js/point.js?v=1798864882';
+import { joinNight, canPair } from './night/relay.js?v=1798907950';
+import { clutch, COLORS, NAMES } from './night/aim.js?v=1798907950';
+import { pointer, lockScreen } from './js/point.js?v=1798907950';
 {
   const $ = id => document.getElementById(id);
   const store = { get(k, d) { try { const v = localStorage.getItem('night.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('night.pad.' + k, JSON.stringify(v)); } catch (e) {} } };

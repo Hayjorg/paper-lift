@@ -71,4 +71,31 @@ let rafs = []; const tick = async (n = 1) => { for (let i = 0; i < n; i++) { con
   w.dispatchEvent(new w.MessageEvent('message', { data: { night: 'remote', players: [{ ...on, ac: 9 }] }, origin: 'https://evil.example', source: w }));
   ok(clicks === 1, 'messages from another site are ignored');
 }
+
+/* ---------- the party playlist ---------- */
+{
+  const w = env(fs.readFileSync(new URL('night.html', root), 'utf8').replace(/<script[\s\S]*?<\/script>/g, ''), 'https://hayjorg.github.io/paper-lift/night.html');
+  const { start, _test } = await import(new URL('night/hub.js?party', root).href);
+  let onPad = null; const sent = [];
+  start({ join: (code, side, on) => { onPad = on; return { up: true, send: m => sent.push(m) }; }, wait: { show: 0, next: 0 } });
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  onPad({ k: 'rm', id: 'p1', x: 0, y: 0, ac: 0, bc: 0, hc: 0 }); onPad({ k: 'rm', id: 'p2', x: 0, y: 0, ac: 0, bc: 0, hc: 0 }); await tick(1);
+  w.document.querySelector('[data-party]').click();
+  ok(_test.party && _test.game && _test.game.id === 'flapjack', 'Start the party opens the first game');
+  ok(/party=1/.test(_test.frame.src), 'game knows it is in a party: ' + _test.frame.src);
+  const from = () => ({ source: _test.frame.contentWindow, origin: 'https://hayjorg.github.io' });
+  _test.onFrame({ ...from(), data: { night: 'result', ranks: [{ id: 'p1', place: 1 }, { id: 'p2', place: 2 }] } });
+  await sleep(5); ok(!w.document.getElementById('party').hidden || _test.game.id === 'paperlift', 'scoreboard shows after a game');
+  await sleep(10);
+  ok(_test.game && _test.game.id === 'paperlift', 'party moves on to Paper Lift');
+  _test.onFrame({ ...from(), data: { night: 'result', ranks: [{ id: 'p1', place: 1 }, { id: 'p2', place: 2 }] } });
+  await sleep(20);
+  ok(!_test.game && !w.document.getElementById('party').hidden && w.document.getElementById('pBtns').hidden === false, 'final board with Play again after the last game');
+  ok(/Coral is the Game Night champion/.test(w.document.getElementById('pTitle').textContent), 'champion named: ' + w.document.getElementById('pTitle').textContent);
+  ok(w.document.querySelector('.prow.lead') && w.document.querySelector('.prow.lead').textContent.includes('4'), 'leader has the crown and 4 points');
+  w.document.querySelector('[data-party-close]').click();
+  ok(!_test.party && w.document.getElementById('party').hidden && !w.document.querySelector('main').inert, 'All games closes the board');
+  w.document.querySelector('[data-party]').click(); onPad({ k: 'rm', id: 'p1', x: 0, y: 0, ac: 0, bc: 0, hc: 1 }); await tick(1);
+  ok(!_test.party && !_test.game, 'house button ends the party');
+}
 console.log(fail ? fail + ' failed' : 'all passed'); process.exit(fail ? 1 : 0);

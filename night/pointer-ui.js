@@ -1,7 +1,7 @@
 // Point and click on a page's own buttons with Game Night remotes. Works on any page that uses real
 // buttons and links: hover shows a ring in the player's color, a press clicks the button under the
 // cursor, or the nearest one within a thumb's width so small buttons are easy to hit.
-import { nearest } from './aim.js?v=1798864882';
+import { nearest } from './aim.js?v=1798907950';
 const SEL = 'button, a[href], [role=button], [data-tab], input[type=checkbox], input[type=radio], select, summary, label[for]';
 const CSS = `.night-hover{outline:5px solid var(--night-c,#fff)!important;outline-offset:3px!important;box-shadow:0 0 0 9px color-mix(in srgb,var(--night-c,#fff) 30%,transparent)!important;transition:outline-color .1s}.in-night [data-pair]{display:none!important}`;
 

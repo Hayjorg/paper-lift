@@ -1,12 +1,13 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798864882';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798864882';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798864882';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798907950';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798907950';
+import { joinRoom, canPair, makeCode, inParty, nightResult, ranksFrom } from './net.js?v=1798907950';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
 const now = () => performance.now();
-const ROUNDS = 3, KEYS = ['KeyA', 'KeyF', 'KeyJ', 'KeyL'], KEYLABEL = ['A', 'F', 'J', 'L'];
+// a party playlist in Game Night plays one quick round, so the night keeps moving
+const ROUNDS = inParty() ? 1 : 3, KEYS = ['KeyA', 'KeyF', 'KeyJ', 'KeyL'], KEYLABEL = ['A', 'F', 'J', 'L'];
 const FACES = ['🍓', '🫐', '🍌', '🍵'];
 const store = { get(k, d) { try { const v = localStorage.getItem('flapjack.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('flapjack.' + k, JSON.stringify(v)); } catch (e) {} } };
 const opts = Object.assign({ bots: true, skill: 'normal', music: true }, store.get('opts', {}));
@@ -199,6 +200,7 @@ function endRound() {
   $('results').hidden = false; hint('');
   sfx.win(); confetti(order[0].seat);
   if (last) G.roundN = ROUNDS; // the next press starts a new match
+  if (last) nightResult(ranksFrom(G.seats.map((s, i) => ({ id: s.id, kind: s.kind, score: G.wins[i] * 1e6 + G.totals[i] })).filter(s => s.kind === 'phone')));
 }
 function toLobby() {
   G.mode = 'lobby'; G.round = null; G.seats = G.seats.filter(s => s.kind !== 'bot'); G.seats.forEach(s => { s.ready = false; }); G.startAt = 0;

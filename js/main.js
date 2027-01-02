@@ -1,14 +1,14 @@
 // Paper Lift: the big screen. Runs the 3D flights, the hangar and pairing with phones.
-import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798864882';
-import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798864882';
-import { createScene } from './scene.js?v=1798864882';
-import { drawPlaneShape } from './planeicon.js?v=1798864882';
-import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798864882';
-import { load, save } from './save.js?v=1798864882';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798864882';
-import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798864882';
-import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798864882';
-import { getMap, putMap, moveOld, prune } from './mapstore.js?v=1798864882';
+import { PLANES, SPOTS, UPGRADES, PLAYER_COLORS, PLAYER_NAMES, planeStats, scrapsFor } from './data.js?v=1798907950';
+import { makeWorld, makePlane, stepPlane, ensureAround, updateTeam, autopilot, liftAt, addTownPiece } from './sim.js?v=1798907950';
+import { createScene } from './scene.js?v=1798907950';
+import { drawPlaneShape } from './planeicon.js?v=1798907950';
+import { unlock, sfx, ambience, setMusic, setSfx, weatherSound, thunder } from './sound.js?v=1798907950';
+import { load, save } from './save.js?v=1798907950';
+import { joinRoom, canPair, makeCode, nightResult, ranksFrom } from './net.js?v=1798907950';
+import { distance, toLocal, toLatLon, aimPoint, tilesAround, stepJourney, cruiseSpeed, prepRoute, routeAim, KX, KZ } from './journey.js?v=1798907950';
+import { geocode, fetchTown, shapeTown, cacheKey, tilesNeeded, fetchTile, addWays } from './town.js?v=1798907950';
+import { getMap, putMap, moveOld, prune } from './mapstore.js?v=1798907950';
 
 const $ = id => document.getElementById(id);
 const online = () => navigator.onLine !== false;
@@ -179,6 +179,8 @@ function endFlight() {
   S.scraps += total + coop; S.flights++; S.total += team; if (newBest) S.best[G.spot.id] = best;
   save(S);
   G.results = { res, total, coop, team, best, newBest };
+  // inside Game Night, tell the hub who flew farthest (phones only)
+  if (!G.free) nightResult(ranksFrom(G.planes.filter(p => typeof p.ctl === 'string' && !/^(local|pad\d+)$/.test(p.ctl)).map(p => ({ id: p.ctl, score: p.dist }))));
   showResults();
   if (newBest) sfx.best(); else sfx.coin();
 }
@@ -272,7 +274,7 @@ async function vtTemplate() {
 }
 function vtWorkerGet() {
   if (vtWorker) return vtWorker;
-  vtWorker = new Worker(new URL('./vtworker.js?v=1798864882', import.meta.url), { type: 'module' });
+  vtWorker = new Worker(new URL('./vtworker.js?v=1798907950', import.meta.url), { type: 'module' });
   vtWorker.onmessage = e => {
     const d = e.data, P = vtPend.get(d.id); if (!P) return; vtPend.delete(d.id); vtWant.delete(P.t.key);
     if (d.error || G.journey !== P.J) return;

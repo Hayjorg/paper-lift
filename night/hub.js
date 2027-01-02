@@ -1,19 +1,22 @@
 // Game Night hub: the big screen keeps one room open for the whole night. Phones join once with the
 // Game Night remote, then point and click through the game shelf, into a game, through its menus
 // and back, without pairing again. Games open inside this page, so the phones stay connected.
-import { joinNight, canPair, makeCode } from './relay.js?v=1798864882';
-import { oneEuro, steadyCutoff, COLORS, NAMES, SHAPES } from './aim.js?v=1798864882';
-import { pointerUI } from './pointer-ui.js?v=1798864882';
+import { joinNight, canPair, makeCode } from './relay.js?v=1798907950';
+import { oneEuro, steadyCutoff, COLORS, NAMES, SHAPES } from './aim.js?v=1798907950';
+import { pointerUI } from './pointer-ui.js?v=1798907950';
+import { newParty, addResult, standings, leader, next as nextGame } from './party.js?v=1798907950';
 
 const $ = id => document.getElementById(id);
 const now = () => performance.now();
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const W0 = 1920, H0 = 1080; // filter units
 const seats = [null, null, null, null], pads = new Map();
+let party = null, partyT = [], wait = { show: 3500, next: 9000 };
 let room = null, code = '', game = null, frame = null, gameMenu = true, lastTv = null, shelfUI = pointerUI(document);
 
 /* ---------- room ---------- */
 export function start(opts = {}) {
+  if (opts.wait) wait = opts.wait;
   if (!canPair()) { $('joinBox').innerHTML = '<b>Phones join on the GitHub Pages version.</b><div class="small">Here, play each game with the keyboard, mouse or a gamepad.</div>'; }
   else {
     let kept = null; try { kept = JSON.parse(localStorage.getItem('night.code')); } catch (e) {}
@@ -26,8 +29,13 @@ export function start(opts = {}) {
     setInterval(tellPhones, 400);
   }
   addEventListener('message', onFrame);
-  document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-game]'); if (a) { e.preventDefault(); open(a.dataset.game, a.getAttribute('href'), a.dataset.title); } });
-  addEventListener('keydown', e => { if (e.code === 'Home' && game) home(); });
+  document.addEventListener('click', e => {
+    const t = e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('[data-party]')) { e.preventDefault(); startParty(); return; }
+    if (t.closest('[data-party-close]')) { e.preventDefault(); endParty(); return; }
+    const a = t.closest('[data-game]'); if (a) { e.preventDefault(); endParty(); open(a.dataset.game, a.getAttribute('href'), a.dataset.title); }
+  });
+  addEventListener('keydown', e => { if (e.code === 'Home' && game) { endParty(); home(); } });
   requestAnimationFrame(loop); showSeats();
 }
 
@@ -47,7 +55,7 @@ function onPad(m) {
   if (Math.abs(x - p.x) + Math.abs(y - p.y) > 0.004) p.moveT = now();
   p.x = x; p.y = y; p.a = !!m.a;
   p.fx.mc = p.fy.mc = steadyCutoff(+m.st || 3);
-  if ((m.hc | 0) > p.hc && s >= 0 && game) home();
+  if ((m.hc | 0) > p.hc && s >= 0 && (game || party)) { endParty(); home(); }
   p.hc = m.hc | 0;
   if (!game && s >= 0) {
     for (; p.ac < (m.ac | 0); p.ac++) { const sp = scr(p); shelfUI.click(sp.x, sp.y); }
@@ -69,6 +77,7 @@ const PLAY = { flapjack: 'Drop', paperlift: 'Throw / puff' };
 export function open(id, href, title) {
   home(true);
   const u = new URL(href, location.href); u.searchParams.set('night', '1');
+  if (party) u.searchParams.set('party', '1');
   frame = document.createElement('iframe');
   frame.id = 'game'; frame.src = u.href; frame.title = title || 'Game';
   frame.allow = 'autoplay; fullscreen; gamepad; screen-wake-lock';
@@ -89,13 +98,60 @@ export function home(quiet) {
 function onFrame(e) {
   if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin || !e.data) return;
   const d = e.data;
-  if (d.night === 'home') home();
+  if (d.night === 'home') { endParty(); home(); }
+  else if (d.night === 'result') onResult(d.ranks);
   else if (d.night === 'menu') gameMenu = !!d.on;
   else if (d.night === 'tv' && d.m) {
     const m = d.m;
     if (m.k === 'buzz' && room && typeof m.id === 'string') room.send({ k: 'buzz', id: m.id, ms: clamp(+m.ms || 0, 0, 400) });
     else if (m.k === 'tv') lastTv = m;
   }
+}
+
+/* ---------- party playlist: every game once, one scoreboard, one champion ---------- */
+const shelf = () => [...document.querySelectorAll('[data-game]')].map(a => ({ id: a.dataset.game, href: a.getAttribute('href'), title: a.dataset.title || a.dataset.game }));
+const nameOf = id => { const p = pads.get(id); return p && p.seat >= 0 ? NAMES[p.seat] : 'Player'; };
+const colorOf = id => { const p = pads.get(id); return p && p.seat >= 0 ? COLORS[p.seat] : '#b8bde6'; };
+const later = (f, ms) => partyT.push(setTimeout(f, ms));
+export function startParty() {
+  endParty();
+  const list = shelf(); if (!list.length) return;
+  party = newParty(list);
+  const g = list[0]; open(g.id, g.href, g.title);
+}
+export function endParty() {
+  partyT.forEach(clearTimeout); partyT = []; party = null;
+  const o = $('party'); if (o) o.hidden = true;
+  const m = document.querySelector('main'); if (m) m.inert = false;
+}
+function onResult(ranks) {
+  if (!party || !game || party.games[party.i].id !== game.id || !Array.isArray(ranks)) return;
+  const got = addResult(party, ranks.slice(0, 8)); if (!got) return;
+  later(() => {
+    const up = party.games[party.i + 1];
+    showBoard(`After ${game ? game.title : 'this game'}`, got, up ? `Next up: ${up.title}` : 'Last game done!');
+    later(advance, wait.next);
+  }, wait.show);
+}
+function advance() {
+  if (!party) return;
+  const g = nextGame(party);
+  if (g) { $('party').hidden = true; open(g.id, g.href, g.title); return; }
+  const m = document.querySelector('main'); if (m) m.inert = true; // the pointer only finds the board's buttons
+  home(true);
+  const s = standings(party), top = s.length ? s.filter(r => r.pts === s[0].pts) : [];
+  const title = !top.length ? 'Party over!' : top.length > 1 ? `${top.map(r => nameOf(r.id)).join(' and ')} share the Game Night crown!` : `${nameOf(top[0].id)} is the Game Night champion!`;
+  showBoard(title, null, '', true);
+  tellPhones();
+}
+function showBoard(title, got, sub, final) {
+  const o = $('party'); if (!o) return;
+  const crown = leader(party);
+  $('pTitle').textContent = title;
+  $('pRows').innerHTML = standings(party).map((r, k) => `<div class="prow${r.id === crown ? ' lead' : ''}" style="--c:${colorOf(r.id)}"><span class="pl">${r.id === crown ? '♛' : k + 1}</span><b>${nameOf(r.id)}</b><span class="small">${got && got[r.id] ? '+' + got[r.id] : ''}</span><span class="pts">${r.pts}</span></div>`).join('') || '<div class="small">Nobody scored. Phones earn the points, so grab a remote.</div>';
+  $('pSub').textContent = sub || '';
+  $('pBtns').hidden = !final;
+  o.classList.toggle('final', !!final); o.hidden = false;
 }
 
 /* ---------- drawing and the per-frame hand-off to the game ---------- */
@@ -143,4 +199,4 @@ function showSeats() {
   $('jState').textContent = !room ? '' : !room.up ? (navigator.onLine === false ? 'No internet, so phones can\'t join. Keys and gamepads still work inside each game.' : 'Connecting…') : live().length ? 'Point your phone at the screen and tap Center.' : 'Scan with your phone camera.';
 }
 setInterval(showSeats, 1000);
-export const _test = { pads, seats, get game() { return game; }, get frame() { return frame; }, onPad, onFrame };
+export const _test = { pads, seats, get game() { return game; }, get frame() { return frame; }, get party() { return party; }, onPad, onFrame };
