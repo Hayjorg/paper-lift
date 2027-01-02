@@ -37,6 +37,20 @@ h1 span{color:#ffcf5c}
 .note{background:rgba(255,255,255,.06);border:2px dashed rgba(255,255,255,.2)}
 .note .play{background:rgba(255,255,255,.14);color:var(--ink);box-shadow:none;font-size:20px}
 footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;flex-wrap:wrap}
+.join{display:flex;gap:18px;align-items:center;background:rgba(255,255,255,.08);border-radius:22px;padding:14px 18px;margin:0 0 26px;flex-wrap:wrap}
+.join #jQR svg{width:150px;height:150px;background:#fff;border-radius:14px;display:block}
+.join .code{font-size:clamp(40px,5vw,60px);font-weight:800;letter-spacing:.14em;line-height:1;color:#ffcf5c}
+.join .small{color:var(--dim);font-size:16px}
+.seats{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.seat{border:3px solid var(--c);border-radius:999px;padding:2px 14px;font-weight:800;opacity:.45}
+.seat.on{background:var(--c);color:#1b1433;opacity:1}
+#cursors{position:fixed;inset:0;pointer-events:none;z-index:50}
+#game{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:20;background:#000}
+body.playing main{visibility:hidden}
+#pill{position:fixed;right:16px;top:14px;z-index:40;background:rgba(20,26,58,.86);color:#fff;border-radius:999px;padding:8px 18px;font-size:18px;font-weight:700;opacity:0;transition:opacity .4s;pointer-events:none}
+#pill.show{opacity:1}
+#sound{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:45;background:#ffcf5c;color:#2a1f00;border-radius:999px;padding:8px 20px;font-weight:800;font-size:18px}
+.play.night-hover{transform:scale(1.03)}
 @media (prefers-reduced-motion:reduce){.game{transition:none}}
 </style>
 </head>
@@ -44,12 +58,17 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
 <canvas id="stars"></canvas>
 <main>
   <h1>Game <span>Night</span></h1>
-  <p class="lead">Party games for the big screen. Up to 4 players, and your phones are the controllers.</p>
+  <p class="lead">Party games for the big screen. Up to 4 players, and your phones are the remotes.</p>
   <ol class="steps">
-    <li>Open a game on the TV or laptop.</li>
-    <li>Everyone scans the code on screen with their phone camera.</li>
-    <li>Hit Play. Keyboards and gamepads can join too.</li>
+    <li>Scan the code with your phone. It stays your remote all night.</li>
+    <li>Point at the screen, tap Center, then point at a game and press A.</li>
+    <li>The house button on your phone brings everyone back here.</li>
   </ol>
+  <section class="join" id="joinBox">
+    <div id="jQR"></div>
+    <div><div class="small">Game Night code</div><div class="code" id="jCode">····</div><div class="small" id="jUrl"></div>
+    <div class="seats" id="jSeats"></div><div class="small" id="jState"></div></div>
+  </section>
   <section class="games">
     <article class="game">
       <div class="art" style="background:linear-gradient(#f6d7a8 0 62%,#c2463a 62%)">
@@ -74,7 +93,7 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
         <h2>Flapjack Stack</h2>
         <p>Tap to drop pancakes on your plate. Anything hanging over gets sliced off. The tallest stack after a minute wins. Three rounds, one champion.</p>
         <div class="tags"><span>New</span><span>1 to 4 players</span><span>One button</span><span>Works offline</span></div>
-        <a class="play" href="games/flapjack/">Play</a>
+        <a class="play" href="games/flapjack/" data-game="flapjack" data-title="Flapjack Stack">Play</a>
       </div>
     </article>
     <article class="game">
@@ -92,7 +111,7 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
         <h2>Paper Lift</h2>
         <p>Throw a paper plane and ride the rising air. Point your phone at the screen to steer. Fly over your real hometown.</p>
         <div class="tags"><span>1 to 4 players</span><span>Farthest flight wins</span><span>Works offline</span></div>
-        <a class="play" href="./">Play</a>
+        <a class="play" href="./" data-game="paperlift" data-title="Paper Lift">Play</a>
       </div>
     </article>
     <article class="game">
@@ -113,6 +132,7 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
         <h2>Octopi in the Neighborhood</h2>
         <p>Roll an octopus in a ball by tilting your phone like a tray. Race, Sumo raft, Pearl grab and Golden shell.</p>
         <div class="tags"><span>1 to 4 players</span><span>Bots fill empty seats</span><span>Works offline</span></div>
+        <p class="small">Opens on its own page for now, so phones scan its own code.</p>
         <a class="play" href="../octopi-in-the-neighborhood-/">Play</a>
       </div>
     </article>
@@ -133,7 +153,7 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
       </div>
     </article>
   </section>
-  <footer><span>Works with no internet once each game has been opened here, except pairing phones, which needs internet.</span><span>No ads, no accounts, no tracking.</span></footer>
+  <footer><span>Works with no internet once each game has been opened here, except phones, which need internet to connect.</span><span>No ads, no accounts, no tracking.</span></footer>
 </main>
 <script>
 // a few slow twinkling stars; stops when the tab is hidden
@@ -145,6 +165,18 @@ footer{margin-top:28px;color:var(--dim);font-size:15px;display:flex;gap:18px;fle
   const draw = t => { x.clearRect(0, 0, w, h); for (const q of s) { x.globalAlpha = .35 + .4 * Math.sin(t / 900 + q.p); x.fillStyle = '#fff'; x.beginPath(); x.arc(q.x, q.y, q.r, 0, 7); x.fill(); } if (!still) requestAnimationFrame(draw); };
   requestAnimationFrame(draw);
 })();
+</script>
+<canvas id="cursors"></canvas>
+<div id="pill">Game Night: press the house button on your phone for all games</div>
+<div id="sound" hidden>Click or press any key on this screen to turn the sound on</div>
+<script src="vendor/qrcode.js"></script>
+<script type="module">
+import { start } from './night/hub.js?v=1798864460';
+start();
+const snd = document.getElementById('sound');
+const act = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
+const chk = () => { snd.hidden = act(); };
+setTimeout(chk, 800); addEventListener('pointerdown', () => setTimeout(chk, 50)); addEventListener('keydown', () => setTimeout(chk, 50));
 </script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
 </body>

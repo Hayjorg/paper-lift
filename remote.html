@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#141a3a">
+<title>Game Night remote</title>
+<link href="fonts/baloo2.css" rel="stylesheet">
+<style>
+:root{--c:#ffcf5c;--ink:#f6f3ff;--bg:#141a3a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.35 'Baloo 2',system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+main{max-width:620px;margin:0 auto;padding:12px;display:grid;gap:10px;min-height:100dvh;align-content:start}
+h1{font-size:28px;margin:0;line-height:1}h1 span{color:#ffcf5c}
+button{font:inherit;min-height:56px;border:0;border-radius:18px;background:rgba(255,255,255,.12);color:var(--ink);font-weight:800;font-size:18px}
+button:active{transform:translateY(2px)}
+input[type=text]{font:inherit;font-size:30px;letter-spacing:.2em;text-transform:uppercase;width:7ch;text-align:center;border-radius:14px;border:0;padding:6px;min-height:56px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.card{background:rgba(255,255,255,.08);border-radius:20px;padding:14px}
+#a{width:100%;min-height:min(42dvh,320px);border-radius:32px;background:var(--c);color:#1b1433;font-size:44px;touch-action:none;display:grid;place-items:center;line-height:1;box-shadow:0 8px 0 rgba(0,0,0,.3)}
+#a small{display:block;font-size:18px;font-weight:700;opacity:.8;margin-top:6px}
+#a.held{filter:brightness(.85);transform:scale(.985) translateY(4px);box-shadow:0 3px 0 rgba(0,0,0,.3)}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+#pad{height:150px;border-radius:20px;background:rgba(255,255,255,.1);touch-action:none;display:grid;place-items:center;color:var(--dim,#b8bde6);font-size:15px}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px}
+input[type=range]{width:50%}input[type=checkbox]{width:26px;height:26px;accent-color:var(--c)}
+.small{font-size:14px;opacity:.78}
+[hidden]{display:none!important}
+#seat{font-weight:800;color:var(--c);font-size:20px}
+#aimDot{position:relative;height:60px;border-radius:14px;background:rgba(255,255,255,.06);overflow:hidden}
+#aimDot i{position:absolute;width:16px;height:16px;margin:-8px;border-radius:50%;background:var(--c);left:50%;top:50%}
+</style>
+</head>
+<body>
+<main>
+  <h1>Game <span>Night</span> remote</h1>
+  <section class="card" id="joinCard">
+    <p>Type the 4 letters on the big screen.</p>
+    <div class="row"><input id="code" type="text" maxlength="4" autocomplete="off" aria-label="Code"><button id="join" style="background:#ffcf5c;color:#2a1f00;padding:0 24px">Join</button></div>
+    <p class="small" id="joinMsg"></p>
+  </section>
+  <section id="playCard" hidden style="display:grid;gap:10px">
+    <div class="row" style="justify-content:space-between"><span id="seat">Joining…</span><span class="small" id="status"></span></div>
+    <div class="small" id="where">On the game shelf</div>
+    <button id="a">A<small id="aLab">Click</small></button>
+    <div class="three"><button id="b">Back</button><button id="home">Games</button><button id="ctr">Center</button></div>
+    <div id="pad" hidden>Drag here to move the pointer</div>
+    <div id="aimDot" aria-hidden="true"><i id="dot"></i></div>
+    <div class="row"><button id="setBtn" style="flex:1">Settings</button><button id="modeBtn" style="flex:1">Point with thumb</button></div>
+    <div class="card" id="settings" hidden style="display:grid;gap:10px">
+      <label for="spd">Pointer speed <input id="spd" type="range" min="0.5" max="2" step="0.1"><span id="spdOut"></span></label>
+      <label for="std">Steadiness <input id="std" type="range" min="1" max="5" step="1"><span id="stdOut"></span></label>
+      <label for="fx">Flip left and right <input id="fx" type="checkbox"></label>
+      <label for="fy">Flip up and down <input id="fy" type="checkbox"></label>
+      <p class="small">Faster speed means a smaller turn of your wrist crosses the screen. More steadiness holds the pointer still on small buttons; less makes it follow quicker.</p>
+    </div>
+    <p class="small">Hold the phone like a TV remote, top edge toward the screen (or upright like a camera). Point at the middle of the screen and tap Center. Pointing past an edge keeps the pointer on the edge, so you never need to hunt for it. Tap Center again whenever it feels off.</p>
+  </section>
+</main>
+<script type="module">
+import { joinNight, canPair } from './night/relay.js?v=1798864460';
+import { clutch, COLORS, NAMES } from './night/aim.js?v=1798864460';
+import { pointer, lockScreen } from './js/point.js?v=1798864460';
+{
+  const $ = id => document.getElementById(id);
+  const store = { get(k, d) { try { const v = localStorage.getItem('night.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('night.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
+  const id = store.get('id', null) || Math.random().toString(36).slice(2, 12); store.set('id', id);
+  const cfg = Object.assign({ speed: 1, steady: 3, flipX: false, flipY: false }, store.get('cfg', {}));
+  const save = () => store.set('cfg', cfg);
+  const showCfg = () => { $('spd').value = cfg.speed; $('spdOut').textContent = cfg.speed.toFixed(1) + 'x'; $('std').value = cfg.steady; $('stdOut').textContent = cfg.steady; $('fx').checked = cfg.flipX; $('fy').checked = cfg.flipY; };
+  showCfg();
+  $('spd').oninput = e => { cfg.speed = +e.target.value; save(); showCfg(); };
+  $('std').oninput = e => { cfg.steady = +e.target.value; save(); showCfg(); };
+  $('fx').onchange = e => { cfg.flipX = e.target.checked; save(); };
+  $('fy').onchange = e => { cfg.flipY = e.target.checked; save(); };
+  $('setBtn').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+  $('code').value = (location.hash.slice(1) || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4) || store.get('code', '');
+  const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+  const tilt = pointer(), cst = { ox: 0, oy: 0 };
+  let room = null, code = '', thumb = false, x = 0, y = 0, a = 0, ac = 0, bc = 0, hc = 0, downT = -1e9, held = null, lastHub = 0, rtt = 0, sent = '', sentT = 0;
+
+  $('join').onclick = async () => {
+    code = $('code').value.toUpperCase().replace(/[^A-Z]/g, '');
+    if (code.length !== 4) { $('joinMsg').textContent = 'The code is 4 letters.'; return; }
+    if (!canPair()) { $('joinMsg').textContent = 'Open this page from the Game Night QR code to join.'; return; }
+    store.set('code', code);
+    lockScreen('auto');
+    const ok = await tilt.start();
+    setThumb(!ok);
+    if (!ok) $('where').textContent = 'No motion data from this browser, so drag on the pad to move the pointer.';
+    $('joinCard').hidden = true; $('playCard').hidden = false;
+    try { await navigator.wakeLock?.request('screen'); } catch (e) {}
+    room = joinNight(code, 'pad', onHub, () => send(true));
+    setInterval(() => { if (room) room.send({ k: 'ping', id, t: performance.now() }); }, 1500);
+    loop();
+  };
+  function setThumb(v) { thumb = v; $('pad').hidden = !v; $('modeBtn').textContent = v ? 'Point with tilt' : 'Point with thumb'; }
+  $('modeBtn').onclick = async () => { if (thumb) { if (!(await tilt.start())) return; center(); setThumb(false); } else setThumb(true); };
+  function onHub(m) {
+    if (m.k === 'hub') {
+      lastHub = performance.now();
+      const n = Array.isArray(m.seats) ? m.seats.indexOf(id) : -1;
+      $('seat').textContent = n >= 0 ? `Player ${n + 1}: ${NAMES[n]}` : 'Watching: 4 players already';
+      if (n >= 0) document.documentElement.style.setProperty('--c', COLORS[n]);
+      $('aLab').textContent = typeof m.label === 'string' ? m.label.slice(0, 30) : 'Click';
+      $('where').textContent = m.game ? `Playing ${String(m.game).slice(0, 40)}. Games takes everyone back to the shelf.` : 'On the game shelf. Point at a game and press A.';
+    }
+    if (m.k === 'pong' && m.id === id && Number.isFinite(m.t)) rtt = performance.now() - m.t;
+    if (m.k === 'buzz' && Number.isFinite(m.ms) && (!m.id || m.id === id)) vib(Math.max(20, Math.min(400, m.ms)));
+  }
+  function center() { tilt.recenter(); cst.ox = cst.oy = 0; if (thumb) { x = 0; y = 0; } vib(25); send(true); }
+  $('ctr').onclick = center;
+  $('b').onclick = () => { bc++; vib(15); send(true); };
+  $('home').onclick = () => { hc++; vib([20, 40, 20]); send(true); };
+  const A = $('a');
+  A.addEventListener('pointerdown', e => { e.preventDefault(); A.setPointerCapture(e.pointerId); A.classList.add('held'); held = { x, y }; downT = performance.now(); a = 1; ac++; vib(15); send(true); });
+  const up = () => { A.classList.remove('held'); if (a) { a = 0; send(true); } };
+  A.addEventListener('pointerup', up); A.addEventListener('pointercancel', up); A.addEventListener('contextmenu', e => e.preventDefault());
+  // thumb pad: drag moves the pointer like a laptop touchpad, faster flicks go farther
+  const pad = $('pad'); let drag = null;
+  pad.addEventListener('pointerdown', e => { drag = { id: e.pointerId, px: e.clientX, py: e.clientY, t: performance.now() }; pad.setPointerCapture(e.pointerId); });
+  pad.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const t = performance.now(), dx = e.clientX - drag.px, dy = e.clientY - drag.py, v = Math.hypot(dx, dy) / Math.max(1, t - drag.t);
+    const gain = cfg.speed * (0.004 + 0.006 * Math.min(1, v / 1.5));
+    x = Math.max(-1, Math.min(1, x + dx * gain * (cfg.flipX ? -1 : 1))); y = Math.max(-1, Math.min(1, y + dy * gain * 1.6 * (cfg.flipY ? -1 : 1)));
+    drag.px = e.clientX; drag.py = e.clientY; drag.t = t;
+  });
+  const dend = e => { if (drag && e.pointerId === drag.id) drag = null; };
+  pad.addEventListener('pointerup', dend); pad.addEventListener('pointercancel', dend);
+  function aim() {
+    if (thumb) return;
+    const d = tilt.delta(); if (!d) return;
+    const p = clutch(cst, cfg.flipX ? -d.dh : d.dh, cfg.flipY ? -d.dp : d.dp, cfg.speed); x = p.x; y = p.y;
+  }
+  // Send at once on every press; otherwise about 30 times a second while moving, and once a second when still.
+  function send(now) {
+    if (!room) return;
+    const t = performance.now(), frozen = held && t - downT < 120; // the tap itself jolts the phone: keep the spot you pressed on
+    const sx = frozen ? held.x : x, sy = frozen ? held.y : y;
+    const m = { k: 'rm', id, x: +sx.toFixed(3), y: +sy.toFixed(3), a, ac, bc, hc, st: cfg.steady }, key = JSON.stringify(m);
+    if (!now && key === sent && t - sentT < 1000) return;
+    if (!now && t - sentT < 30) return;
+    room.send(m); sent = key; sentT = t;
+  }
+  function loop() {
+    aim(); send(false);
+    $('dot').style.left = (50 + x * 48) + '%'; $('dot').style.top = (50 + y * 45) + '%';
+    const t = performance.now(), live = t - lastHub < 2500;
+    $('status').textContent = !room ? '' : !room.up ? (navigator.onLine === false ? 'No internet. Phones need internet to connect.' : 'Connecting…') : live ? (rtt ? `connected, about ${Math.round(rtt / 2)} ms` : 'connected') : `Waiting for the big screen (${code})`;
+    requestAnimationFrame(loop);
+  }
+}
+</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

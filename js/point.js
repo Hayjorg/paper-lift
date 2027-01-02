@@ -27,6 +27,8 @@ export function pointer() {
     return o.live;
   };
   o.recenter = recenter;
+  // degrees from "straight ahead": heading (right is more) and pitch (up is more), or null before any reading
+  o.delta = () => { if (!M) return null; const [h, p] = angles(M, o.axis); return { dh: (((h - h0) + 540) % 360) - 180, dp: p - p0 }; };
   o.feed = take; // for tests
   o.read = () => {
     if (!M) return { steer: 0, pitch: 0 };

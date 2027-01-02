@@ -9,6 +9,14 @@ Working name, not yet checked for conflicts.
 - Phone: point it at the screen like a paper plane. Tip the nose up to climb, down to dive. Hold the big button to wind up, let go to throw, tap it in the air to puff. Recenter whenever level flight feels off.
 - Keyboard: hold Space to wind up and let go to throw, W/S or arrows to climb and dive, Space in the air to puff, Enter to fly, H for the hangar, P to pause. Mouse and gamepads work too.
 
+## Game Night (one remote for every game)
+- Big screen: open `night.html`. Phones scan its code once and get `remote.html`, the Game Night remote, which stays connected all night.
+- Point the phone at the screen and tap Center. The pointer moves a colored cursor (each player has their own color and shape). A clicks, Back is Escape in the game, the house button brings everyone back to the shelf.
+- Games open inside the hub page (`?night=1`), so the phones never pair again. Each game's `net.js` hands its pad messages over to `night/bridge.js` there; a press on a menu button clicks it, a press anywhere else is the game's own button.
+- Tuning (`night/aim.js`): about 36 degrees of turn crosses the screen at speed 1; pointing past an edge slides the center along so the cursor never gets lost; a one-euro filter on the big screen (Steadiness 1 to 5 on the phone); the spot you pressed on is held for 120 ms so the tap's jolt doesn't move it; presses snap to the nearest button within 36 px.
+- Adding a game: call `nightRoom(onMsg, onState, adapt)` from its `joinRoom` when `inNight()`, with `adapt` turning `{ id, x, y, a, n }` into the game's pad message, and add a card with `data-game` to `night.html`.
+- Tests: `node night/tests/aim.test.mjs`, `DEV=/path/package.json node night/tests/night.test.mjs`, `DEV=... node night/tests/remote.test.mjs`.
+
 ## The loop
 - **Updrafts** rise from grills, warm fields, silos, chimneys, steam vents and whale spouts. Fly into one and the air carries you up. Slow down with the nose a little up to stay in it longer. Catch the next one within 4 seconds to build a chain.
 - **Balloons** give a burst of speed, lift your nose and give back a puff. In co-op, everyone in the air gets the puff.
