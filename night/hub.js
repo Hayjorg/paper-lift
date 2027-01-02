@@ -1,9 +1,9 @@
 // Game Night hub: the big screen keeps one room open for the whole night. Phones join once with the
 // Game Night remote, then point and click through the game shelf, into a game, through its menus
 // and back, without pairing again. Games open inside this page, so the phones stay connected.
-import { joinNight, canPair, makeCode } from './relay.js?v=1798864460';
-import { oneEuro, steadyCutoff, COLORS, NAMES, SHAPES } from './aim.js?v=1798864460';
-import { pointerUI } from './pointer-ui.js?v=1798864460';
+import { joinNight, canPair, makeCode } from './relay.js?v=1798864882';
+import { oneEuro, steadyCutoff, COLORS, NAMES, SHAPES } from './aim.js?v=1798864882';
+import { pointerUI } from './pointer-ui.js?v=1798864882';
 
 const $ = id => document.getElementById(id);
 const now = () => performance.now();

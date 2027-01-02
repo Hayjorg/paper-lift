@@ -43,7 +43,7 @@ button{font:inherit;font-weight:800;font-size:24px;border:0;border-radius:18px;p
   <div class="info" id="info"></div>
 </div>
 <script type="module">
-import { joinRoom, canPair } from './js/net.js?v=1798864460';
+import { joinRoom, canPair } from './js/net.js?v=1798864882';
 const $ = id => document.getElementById(id);
 const COLORS = ['#ff5e7a', '#5b7cff', '#ffc93c', '#46c47a'], NAMES = ['Strawberry', 'Blueberry', 'Banana', 'Matcha'];
 const store = { get(k, d) { try { const v = localStorage.getItem('flapjack.pad.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('flapjack.pad.' + k, JSON.stringify(v)); } catch (e) {} } };
@@ -90,6 +90,6 @@ function show() {
   $('info').textContent = me ? (mode === 'play' || mode === 'results' ? `Stack ${me.h} · Best ${me.b || 0} · Wins ${me.wins}` : '') : '';
 }
 </script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798864460', { scope: '../../' }).catch(() => {});</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('../../sw.js?v=1798864882', { scope: '../../' }).catch(() => {});</script>
 </body>
 </html>
