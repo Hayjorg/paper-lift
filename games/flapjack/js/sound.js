@@ -1,5 +1,5 @@
 // Synth sounds and a little diner tune, made in Web Audio (no sound files).
-let ac = null, master = null, musicGain = null, musicOn = true, sfxOn = true, beat = null;
+let ac = null, master = null, musicGain = null, musicOn = true, sfxOn = true, beat = null, beatFast = null;
 export function unlock() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -35,8 +35,8 @@ export const sfx = {
 // a bouncy four-chord loop on bass and plucks; tempo rises a little when time is short
 export function music(on, fast = false) {
   if (!ac) return;
-  if (!on) { clearInterval(beat); beat = null; return; }
-  if (beat && beat.fast === fast) return;
+  if (!on) { clearInterval(beat); beat = null; beatFast = null; return; }
+  if (beat && beatFast === fast) return;
   clearInterval(beat);
   const prog = [[262, 330, 392], [220, 262, 330], [175, 220, 262], [196, 247, 294]];
   let step = 0; const ms = fast ? 150 : 190;
@@ -47,7 +47,7 @@ export function music(on, fast = false) {
     if (s % 2 === 1) tone(ch[(s >> 1) % 3] * 2, 0, 0.12, { type: 'square', vol: 0.12, out: musicGain });
     if (s === 4) tone(ch[2], 0, 0.1, { type: 'sine', vol: 0.2, out: musicGain });
     step++;
-  }, ms); beat.fast = fast;
+  }, ms); beatFast = fast;
 }
 export function setMusic(on) { musicOn = on; if (musicGain) musicGain.gain.value = on ? 0.16 : 0; }
 export function setSfx(on) { sfxOn = on; }

@@ -4,7 +4,7 @@
 // phones connected the whole night, so moving between games never needs a new code.
 // Menus: the remote's cursor hovers and clicks the game's own buttons. A press over a button
 // clicks it; a press anywhere else goes to the game as its normal button press.
-import { pointerUI } from './pointer-ui.js?v=1798864460';
+import { pointerUI } from './pointer-ui.js?v=1798864882';
 
 export const inNight = () => { try { return window.parent !== window && /[?&]night=1\b/.test(location.search) && window.parent.location.origin === location.origin; } catch (e) { return false; } };
 

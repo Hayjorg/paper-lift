@@ -1,7 +1,7 @@
 // Flapjack Stack, the big screen: lobby, rounds, drawing, phones, keys and gamepads.
-import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798864460';
-import { unlock, sfx, music, setMusic } from './sound.js?v=1798864460';
-import { joinRoom, canPair, makeCode } from './net.js?v=1798864460';
+import { H, SEATS, newPlayer, drop, height, top, score, makeRound, stepRound, ranking, makeBot } from './sim.js?v=1798864882';
+import { unlock, sfx, music, setMusic } from './sound.js?v=1798864882';
+import { joinRoom, canPair, makeCode } from './net.js?v=1798864882';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), cx = cv.getContext('2d');
